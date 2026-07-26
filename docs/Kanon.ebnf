@@ -1,0 +1,97 @@
+Kanon ::= module
+
+ident ::= // letter {letter | digit | '_'}
+integer ::= // digit {digit}
+real ::= // digit {digit} '.' {digit} [('E' | 'e') ['+' | '-'] digit {digit}]
+string ::= // '"' {character} '"'
+duration ::= // digit {digit} ('n' | 'N') {'.'}                 note value, e.g. 8n, 4n., 12n
+             //  | digit {digit} ['.' digit {digit}] ('s' | 'ms')  wall-clock value, e.g. 2s, 250ms
+phrase ::= // '{' {character} '}'   see KanonPhrase.ebnf
+
+comment- ::= '(*' '*)' '//'
+Comment ::=
+
+number ::= integer | real
+
+qualident ::= [ \LA: 1:ident & 2:'.'\ ident '.' ] ident   // module or record prefix; resolved semantically
+identdef ::= ident [ '*' ]
+
+ConstDeclaration ::= identdef '=' ConstExpression
+ConstExpression ::= expression
+
+TypeDeclaration ::= identdef '=' type
+
+type ::= NamedType | ArrayType | RecordType | ProcedureType | ProcessType | SignalType
+NamedType ::= qualident
+ArrayType ::= ARRAY [ ConstExpression ] OF type
+RecordType ::= RECORD [ FieldList { [';'] FieldList } ] END
+FieldList ::= IdentList ':' type
+IdentList ::= identdef { [','] identdef }
+ProcedureType ::= PROCEDURE [ FormalParameters ]
+ProcessType ::= PROCESS [ FormalParameters ]
+SignalType ::= SIGNAL [ OF type ]
+
+VariableDeclaration ::= IdentList ':' type
+
+designator ::= qualident { selector }
+selector ::= '.' ident | '[' ExpList ']' | '(' [ ExpList ] ')'
+ExpList ::= expression { ',' expression }
+
+expression ::= SimpleExpression [ relation SimpleExpression ]
+relation ::= '=' | '#' | '<' | '<=' | '>' | '>='
+SimpleExpression ::= [ '+' | '-' ] term { AddOperator term }
+AddOperator ::= '+' | '-' | OR
+term ::= factor { MulOperator factor }
+MulOperator ::= '*' | '/' | DIV | MOD | '&'
+
+factor ::= literal
+        | ArrayConstructor
+        | designator            // variable, constant, function call
+        | '(' expression ')'
+        | '~' factor
+        | StartExpression
+
+literal ::= number | string | duration | phrase | TRUE | FALSE | NIL
+ArrayConstructor ::= '[' [ ExpList ] ']'
+StartExpression ::= START designator      // designator must denote a process call; yields a TASK
+
+statement ::= assignOrCall | IfStatement | WhileStatement | ForStatement | LoopStatement
+               | EXIT | ParStatement | WithStatement | StartExpression
+
+assignOrCall ::= designator [ ':=' expression ]
+
+StatementSequence ::=  { statement [';'] }
+
+IfStatement ::= IF expression THEN StatementSequence
+                { ELSIF expression THEN StatementSequence }
+                [ ELSE StatementSequence ] END
+WhileStatement ::= WHILE expression DO StatementSequence END
+ForStatement ::= FOR ident ':=' expression TO expression [ BY ConstExpression ] DO StatementSequence END
+LoopStatement ::= LOOP StatementSequence END
+
+ParStatement ::= PAR StatementSequence { '|' StatementSequence } [ UNTIL expression ] END
+WithStatement ::= WITH binding { [','] binding } DO StatementSequence END
+binding ::= ident '=' expression
+
+FormalParameters ::= '(' [ FPSection { [';'] FPSection } ] ')' [ ':' type ]
+FPSection ::= [ VAR ] ident { [','] ident } ':' type
+
+ProcedureDeclaration ::= PROCEDURE identdef [ FormalParameters ] [';']
+                         DeclarationSequence [ BEGIN StatementSequence ] [ RETURN expression ] END ident
+ProcessDeclaration ::= PROCESS identdef [ FormalParameters ] [';']
+                       DeclarationSequence [ BEGIN StatementSequence ] END ident
+
+DeclarationSequence ::= [ CONST { ConstDeclaration [';'] } ]
+                        [ TYPE { TypeDeclaration [';'] } ]
+                        [ VAR { VariableDeclaration [';'] } ]
+                        { ProcedureDeclaration [';'] | ProcessDeclaration [';'] }
+
+module ::= MODULE ident [';'] [ ImportList ] DeclarationSequence [ BEGIN StatementSequence ] END ident ['.']
+ImportList ::= IMPORT import { [','] import } [';']
+import ::= ident [ ':=' ident ]
+
+// pragmas
+%module ::= 'Shannon'
+%namespace ::= 'Kan'
+%suppress ::= ';' ',' '.' ':'
+

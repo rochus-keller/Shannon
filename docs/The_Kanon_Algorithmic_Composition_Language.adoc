@@ -1,0 +1,1151 @@
+// LeanDoc 2026-06-09
+
+// Copyright (c) 2026 by Rochus Keller <mailto:me@rochus-keller.ch>
+// 
+// GNU General Public License Usage
+// This file may be used under the terms of the GNU General Public
+// License (GPL) versions 2.0 or 3.0 as published by the Free Software
+// Foundation and appearing in the file LICENSE.GPL included in
+// the packaging of this file. Please review the following information
+// to ensure GNU General Public Licensing requirements will be met:
+// http://www.fsf.org/licensing/licenses/info/GPLv2.html and
+// http://www.gnu.org/copyleft/gpl.html.
+
+= The Kanon Algorithmic Composition Language
+:author: Rochus Keller
+:email: me@rochus-keller.ch
+:revdate: 2026-07-21
+:revremark: work in progress
+:sectnums:
+:toc: left
+:numbered:
+
+== Introduction
+
+Kanon is an algorithmic composition language for describing symbolic music as processes over logical time.
+It combines the block structure, modularity, static types and syntax features of Oberon+ and Luon with phrase literals, voices, signals,
+parallel processes and an environment for performance transformations.
+A Kanon source module is compiled as a musical piece.
+
+Kanon is conceived as a statically typed alternative to dynamic languages used for algorithmic composition like e.g. SAL, Scheme or Lisp.
+It still targets the virtual machines of such dynamic languages for its runtime.
+
+The name "Kanon" is an abbreviation for the German "Komposition mit algorithmischer Notation in Oberon"
+(i.e. "Composition with Algorithmic Notation in Oberon" in English).
+The name uses the German spelling of the musical term canon, to distinguish it from the many other uses of the English word.
+ 
+The syntax of Kanon is in the tradition of Oberon-07 <<Wi16>>. 
+The language allows several simplifications compared to Oberon: reserved words can be written in lower case and all semicolons are optional.
+
+This report is not intended as a programmer's tutorial. It is intentionally kept concise.
+Its function is to serve as a reference for composers, implementors, and tutorial writers.
+What remains unsaid is mostly left so intentionally, either because it can be derived from stated rules of the language,
+or because it would require to commit the definition when a general commitment appears as unwise.
+
+.Examples: A complete Kanon module in modern notation
+[[intro-example]]
+....
+module Hello
+  var lead: voice
+begin
+  print("Hello")
+  lead := hire("Piano")
+  with part = lead do
+    play({ d4 e c <c g })
+  end
+  wait(1n)
+end Hello
+....
+
+.Examples: The same Kanon module in original Oberon notation
+....
+MODULE Hello;
+  VAR lead: voice;
+BEGIN
+  PRINT("Hello");
+  lead := HIRE("Piano");
+  WITH part = lead DO
+    PLAY({ d4 e c <c g })
+  END;
+  WAIT(1n)
+END Hello.
+....
+
+== Syntax
+An extended Backus-Naur Formalism (EBNF) is used to describe the syntax of Kanon:
+
+* Alternatives are separated by `|`.
+* Brackets `[ ]` denote an optional part.
+* Braces `{ }` denote repetition, possibly zero times.
+* Syntactic entities (non-terminal symbols) are denoted by English words expressing their intuitive meaning. 
+* Symbols of the language vocabulary (terminal symbols) are denoted by strings enclosed in quotation marks or by words in capital letters.
+
+The complete grammars are in <<host-grammar>> and <<phrase-grammar>>.
+
+== Vocabulary and Representation
+
+Kanon source text is UTF-8. Outside strings and comments, only ASCII characters are significant.
+Blanks and line breaks separate tokens and are otherwise ignored.
+
+[[identifiers]]
+=== Identifiers
+
+An identifier starts with a letter. Subsequent characters may be letters, digits or underscores. Declared identifiers are case-sensitive.
+Keywords and predeclared identifiers are case-insensitive in any mixture of upper- and lower-case letters;
+library declarations and identifiers declared by a program remain case-sensitive.
+
+.Syntax:
+....
+ident  = letter { letter | digit | '_' }
+letter = 'A' ... 'Z' | 'a' ... 'z'
+digit  = '0' ... '9'
+....
+
+.Examples:
+....
+tempo
+MIDIIn
+first_voice
+....
+
+[NOTE]
+Unlike Oberon+, Kanon accepts arbitrary mixtures of case for keywords and predeclared identifiers, not only all-upper-case or all-lower-case spellings.
+
+=== Numbers
+
+An integer is a sequence of decimal digits. A real number contains a decimal point and digits on both sides or on the right;
+an optional exponent follows the decimal part. The exponent letter may be upper- or lower-case.
+An identifier character directly following a number is a lexical error.
+
+.Syntax:
+....
+integer = digit { digit }
+real    = digit { digit } '.' { digit } [ ('E' | 'e') [ '+' | '-' ] digit { digit } ]
+....
+
+.Examples:
+....
+480
+1.5
+1.5e3
+....
+
+=== Duration literals
+
+A duration literal is a note value followed immediately by `n` or `N`, with zero or more dots.
+It denotes an integer number of ticks at 480 ticks per quarter note.
+
+[cols="1,1,3"]
+|===
+|Literal |Ticks |Meaning
+
+|`4n` |480 |quarter note
+|`8n` |240 |eighth note
+|`12n` |160 |triplet eighth note
+|`8n.` |360 |dotted eighth note
+|`1n` |1920 |whole note
+|`2 \* 1n` |3840 |two whole notes, written as a constant expression
+|===
+
+For a denominator `d` with `k` dots the value is `1920 / d * (2 - 1/2^k)`.
+The value must be an integral number of ticks; `7n` is rejected, while `12n` and `20n` are integral.
+Longer and compound durations are integer constant expressions such as `2 * 1n`, `3 * 8n` and `1n - 16n`.
+A letter, digit or underscore directly following a duration literal is an error.
+
+Durations are integers. Thus `d DIV 2` is valid integer arithmetic and `WAIT(4n)` is equivalent to `WAIT(480)`.
+`SECONDS(r)` converts seconds to ticks at the current tempo.
+
+=== Strings
+
+Strings are enclosed in double quotes, are single-line, and have no escape sequences. A double quote cannot occur inside a string.
+
+.Syntax:
+....
+string = '"' { character } '"'
+....
+
+.Examples:
+....
+"Marimba"
+"String Ensemble 1"
+....
+
+=== Phrase literals
+
+A phrase literal begins with `{` and ends at the next `}` on the same line.
+The host lexer delivers its contents as one phrase token; the phrase grammar is described in <<phrase>>.
+Braces have no other expression meaning: Kanon has no set type or record constructor.
+
+=== Operators and delimiters
+
+The operators and delimiters are listed below. Their detailed rules appear in <<expressions>> and <<statements>>.
+
+[cols="1,4"]
+|===
+|Symbol |Use
+
+|`+` `-` `*` `/` `DIV` `MOD` 
+|arithmetic, phrase and string operators
+
+|`&` `OR` `~` 
+|logical operators; phrase simultaneity uses `&`
+
+|`=` `#` `<` `<=` `>` `>=` 
+|relations
+
+|`:=` 
+|assignment
+
+|`.` `,` `;` `:` `\|` 
+|selection, separation, declaration, and parallel branches
+
+|`(` `)` `[` `]` `{` `}` 
+|grouping, indexing, array construction, and phrase literals
+
+|`*` 
+|export mark after a declaration
+|===
+
+=== Reserved words
+
+[cols="1,1,1,1,1,1"]
+|===
+| | | | | |
+
+|`MODULE` |`IMPORT` |`CONST` |`TYPE` |`VAR` |`PROCEDURE`
+|`PROCESS` |`ARRAY` |`RECORD` |`OF` |`SIGNAL` |`BEGIN`
+|`END` |`RETURN` |`IF` |`THEN` |`ELSIF` |`ELSE`
+|`WHILE` |`DO` |`FOR` |`TO` |`BY` |`LOOP`
+|`EXIT` |`DIV` |`MOD` |`OR` |`TRUE` |`FALSE`
+|`NIL` |`PAR` |`UNTIL` |`WITH` |`START` |
+|===
+
+[NOTE]
+`AND` and `NOT` are not reserved words; conjunction and negation are written `&` and `~`, as in Oberon-07.
+`PROCESS`, `SIGNAL`, `PAR`, `WITH` and `START` are specific to Kanon.
+`UNTIL` is used by `PAR`; Kanon has no repeat-until statement.
+
+=== Comments
+
+Comments may be written between tokens as `(* ... *)`; nested comments are allowed.
+`//` starts a comment that continues to the end of the line.
+
+== Declarations and scope rules
+
+Declarations introduce constants, types, variables, procedures and processes.
+A declared name is visible from its declaration to the end of its enclosing block.
+Procedures and processes may be nested and can access variables of enclosing blocks.
+An exported declaration is marked with `*` and is designated from another module as `Module.name`.
+Predeclared identifiers are in the outermost scope and may be redeclared, in which case the declaration hides the predeclared name.
+
+Modules are described in <<modules>>. The complete declaration syntax is in <<host-grammar>>.
+
+=== Predeclared identifiers
+
+[cols="1,3"]
+|===
+|Category |Names
+
+|Types |`INTEGER REAL BOOLEAN STRING PHRASE TONE VOICE TASK`
+|Environment |`part gate loud stretch transpose vnoise tnoise lnoise restrike`
+|Functions |`ABS COS EXP FLOOR FLT HIRE LEN LENGTH LN MAX MIDIIN MIN MKPHRASE NOTES NOW ODD PITCHES RAND RATE READMIDI ROUND SECONDS SIN SQRT`
+|Procedures |`ASSERT BEND CC DEC EMIT INC KILL NEW NOTE PRINT PATCH PEDAL SOFT TEMPO`
+|Processes |`AWAIT PLAY WAIT`
+|===
+
+The types `TONE` and `VOICE` are predeclared records. 
+`TONE` has the integer fields `t`, `p`, `d` and `v`: onset and duration in ticks, pitch, and velocity (`-1` means unset). 
+`VOICE` has the string fields `name`, `instrument`, `font`, followed by the integer fields `port`, `chan`, `patch` and `bank`.
+
+== Constant declarations
+
+.Syntax:
+....
+ConstDeclaration = identdef '=' ConstExpression
+ConstExpression  = expression
+....
+
+A constant declaration binds an expression to an identifier.
+Constant expressions may use literals, constants, and the predeclared functions `ABS`, `MIN`, `MAX` and `LEN` applied to constants.
+Phrase literals are constant expressions.
+
+[[types]]
+== Type declarations
+
+.Syntax:
+....
+TypeDeclaration = identdef '=' type
+type            = NamedType | ArrayType | RecordType | ProcedureType | ProcessType | SignalType
+ArrayType       = ARRAY [ ConstExpression ] OF type
+RecordType      = RECORD [ FieldList { [';'] FieldList } ] END
+FieldList       = IdentList ':' type
+ProcedureType   = PROCEDURE [ FormalParameters ]
+ProcessType     = PROCESS [ FormalParameters ]
+SignalType      = SIGNAL [ OF type ]
+....
+
+[[basic-types]]
+=== Basic types
+
+[cols="1,1,3"]
+|===
+|Type |Kind |Values
+
+|`INTEGER` 
+|value 
+|Integers with 53 bits of precision; also used for pitches, velocities, controller values, channels and durations in ticks
+
+|`REAL` 
+|value 
+|IEEE double-precision real numbers
+|`BOOLEAN` 
+|value 
+|`TRUE` and `FALSE`
+
+|`STRING` 
+|value 
+|Immutable character strings; `+` concatenates strings
+
+|`PHRASE` 
+|value 
+|An immutable finite sequence of notes
+
+|`TONE` 
+|reference 
+|A record with fields `t`, `p`, `d`, `v`, all `INTEGER`
+
+|`VOICE` 
+|reference 
+|A record with fields `name`, `instrument`, `font: STRING` and `port`, `chan`, `patch`, `bank: INTEGER`
+
+|`TASK` 
+|reference 
+|A handle to a started process, used by `KILL`
+|===
+
+Pitch and duration are not distinct types. 
+This lets a single pattern stream serve pitches, durations, velocities and integer masks.
+The cost is that exchanging values such as a pitch and a duration is not prevented by the type system.
+
+=== Array types
+
+`ARRAY n OF T` is an array of fixed length; `ARRAY OF T` is an open array whose length is set when created.
+Indices start at zero, and `LEN(a)` returns the length.
+Arrays are reference types: assignment copies a reference, `NIL` is the empty reference,
+and `[e1, e2, ...]` constructs an array whose elements have a common type.
+References are compared by identity.
+
+=== Record types
+
+`RECORD ... END` declares a record with named fields. Records are reference types and have no inheritance.
+
+=== Dynamic allocation
+
+`NEW(r)` allocates a record or fixed array.
+`NEW(a, n)` allocates an open array of length `n`.
+Assignment of an array or record copies its reference.
+Allocated values can be compared by their reference reference using `=` or `#`.
+
+=== Procedure types
+
+`PROCEDURE(params): T` is the type of a procedure value returning `T`; without `: T`, it has no result.
+A procedure returning `INTEGER`, `PROCEDURE(): INTEGER`, can be used as a stream: each call returns its next element.
+
+=== Process types
+
+`PROCESS(params)` is the type of a process value.
+A process value can be called synchronously or started concurrently, like a declared process.
+
+=== Signal types
+
+`SIGNAL` is a synchronisation object. `SIGNAL OF T` carries a value of type `T` with each emission.
+A signal variable denotes a fresh signal created when its scope is entered; `NEW` is not required.
+Signals are passed by reference and may be record fields.
+
+=== Type compatibility
+
+Types are identical when they are declared by the same declaration or are the same predeclared type.
+`INTEGER` is assignment-compatible with `REAL`; no other implicit numeric conversion is made.
+A procedure value matches a procedure type when parameter types, parameter kinds and result type match.
+`NIL` is compatible with every reference type.
+
+== Variable declarations
+
+.Syntax:
+....
+VariableDeclaration = IdentList ':' type
+IdentList           = identdef { [','] identdef }
+....
+
+A variable declaration gives one or more identifiers the same type.
+Module variables are shared by all processes of the module.
+Processes are cooperatively scheduled; a value written by one process is visible to another at the next scheduling point.
+
+[[expressions]]
+== Expressions
+
+.Syntax:
+....
+expression        = SimpleExpression [ relation SimpleExpression ]
+relation          = '=' | '#' | '<' | '<=' | '>' | '>='
+SimpleExpression  = [ '+' | '-' ] term { AddOperator term }
+AddOperator       = '+' | '-' | OR
+term              = factor { MulOperator factor }
+MulOperator       = '*' | '/' | DIV | MOD | '&'
+factor            = literal | ArrayConstructor | designator | '(' expression ')' | '~' factor | StartExpression
+literal           = number | string | duration | phrase | TRUE | FALSE | NIL
+designator        = qualident { selector }
+selector          = '.' ident | '[' ExpList ']' | '(' [ ExpList ] ')'
+ExpList           = expression { ',' expression }
+ArrayConstructor  = '[' [ ExpList ] ']'
+StartExpression   = START designator
+....
+
+=== Operands
+
+A designator denotes a variable, constant, procedure, process or function call.
+`a[i]` indexes an array, `r.f` selects a field, and `p(x)` calls a procedure or process.
+A function call used as an expression must denote a procedure with a result type; a process has no result.
+
+=== Logical operators
+
+`&`, `OR` and `~` operate on `BOOLEAN`. `&` and `OR` short-circuit.
+
+=== Arithmetic operators
+
+`\+`, `-` and `*` operate on integers and reals; a mixed integer-real operation produces a real.
+`/` is real division and returns `REAL`. `DIV` and `MOD` operate on integers; `MOD` is non-negative.
+Unary `+` and `-` are permitted for numeric expressions.
+
+[[phrase-operators]]
+=== Phrase operators
+
+`p + q` concatenates phrases, placing `q` after `p`. `p & q` starts both phrases together and gives the result the longer phrase's length.
+`p * n` repeats a phrase `n` times.
+
+=== String operators
+
+`s + t` concatenates strings.
+
+=== Relations
+
+`=` and `#` compare value types and references; references are compared by identity.
+`<`, `<=`, `>` and `>=` compare `INTEGER`, `REAL` or `STRING` values.
+Phrases cannot be compared.
+
+=== Array constructors
+
+`[e1, e2, ...]` creates an array from its elements. The elements must have the same type.
+The empty constructor `[]` is permitted when the expected type determines its element type.
+
+=== Function calls
+
+A function call is a designator followed by actual parameters. Functions return values and may be used in expressions.
+Predeclared function signatures are given in <<predeclared-procedures>>.
+
+=== START expression
+
+`START P(args)` starts process `P` concurrently and yields a `TASK`.
+The expression may be used as a statement, in which case the task handle is discarded. See <<start-task>>.
+
+[[statements]]
+== Statements
+
+.Syntax:
+....
+statement         = assignOrCall | IfStatement | WhileStatement | ForStatement | LoopStatement
+                  | EXIT | ParStatement | WithStatement | StartExpression
+assignOrCall       = designator [ ':=' expression ]
+StatementSequence = { statement [';'] }
+IfStatement       = IF expression THEN StatementSequence
+                    { ELSIF expression THEN StatementSequence }
+                    [ ELSE StatementSequence ] END
+WhileStatement    = WHILE expression DO StatementSequence END
+ForStatement      = FOR ident ':=' expression TO expression [ BY ConstExpression ] DO StatementSequence END
+LoopStatement     = LOOP StatementSequence END
+ParStatement      = PAR StatementSequence { '|' StatementSequence } [ UNTIL expression ] END
+WithStatement     = WITH binding { [','] binding } DO StatementSequence END
+binding           = ident '=' expression
+....
+
+Semicolons between statements are optional.
+Assignment, conditional, loop, `EXIT` and procedure-call statements follow Oberon-07 conventions <<Wi16>>.
+
+=== Assignments and calls
+
+`x := e` assigns an expression to a variable.
+A procedure call is a designator with actual parameters.
+A process call used as a statement runs to completion before the next statement and may consume logical time.
+
+=== Conditional and loop statements
+
+`IF` evaluates its conditions in order and executes the first matching branch, or the optional `ELSE` branch.
+`WHILE` repeats while its condition is true.
+`FOR` iterates an integer variable from its initial value to its limit, optionally using a constant `BY` step.
+`LOOP` repeats without a condition; `EXIT` leaves the innermost loop.
+
+=== PAR statement
+
+`PAR` starts its statement-sequence branches concurrently in textual order.
+Without `UNTIL`, it completes when all branches terminate.
+The timed and signal forms are specified in <<par-semantics>>.
+
+[[with-statement]]
+=== WITH statement
+
+`WITH name = e, ... DO S END` evaluates each expression once, binds the named environment variables for `S`,
+and restores their previous values afterwards.
+Its bindings are dynamic along the process tree; processes called or started within the body inherit them.
+`WITH` is also permitted in procedures.
+
+=== START statement
+
+`START P(args)` starts process `P`. As a statement, it discards the resulting `TASK`.
+
+== Procedure declarations
+
+.Syntax:
+....
+ProcedureDeclaration = PROCEDURE identdef [ FormalParameters ] [';']
+                       DeclarationSequence [ BEGIN StatementSequence ] [ RETURN expression ] END ident
+ProcessDeclaration   = PROCESS identdef [ FormalParameters ] [';']
+                       DeclarationSequence [ BEGIN StatementSequence ] END ident
+FormalParameters     = '(' [ FPSection { [';'] FPSection } ] ')' [ ':' type ]
+FPSection            = [ VAR ] ident { [','] ident } ':' type
+....
+
+Procedures and processes may be nested. Parameters are passed by value unless declared `VAR`,
+in which case they are passed by reference.
+Open arrays are permitted as parameters.
+A procedure runs within one logical instant and may return a value with `RETURN`;
+a process may consume time and has no result.
+
+[[process-context]]
+=== Process context
+
+The module body is the root process.
+`WAIT`, `AWAIT`, `PLAY`, process calls, `START` and `PAR` are permitted only in a process body or the module body.
+A procedure cannot contain these constructs directly or through a called procedure.
+This restriction keeps procedures instantaneous and processes as the carriers of logical time.
+
+[[predeclared-procedures]]
+=== Predeclared functions
+
+[cols="1,2,1,3"]
+|===
+|Name |Argument type |Result type |Function
+
+|`ABS(x)`
+|`INTEGER` or `REAL` |same as `x` 
+|absolute value
+
+|`COS(x)` `EXP(x)` `LN(x)` `SIN(x)` `SQRT(x)`
+|`INTEGER` or `REAL` |`REAL` 
+|cosine, exponential, natural logarithm, sine and square root
+
+|`FLOOR(x)`
+|`INTEGER` or `REAL` |`INTEGER` 
+|greatest integer not greater than `x`
+
+|`ROUND(x)`
+|`INTEGER` or `REAL` |`INTEGER` 
+|nearest integer, `FLOOR(x + 0.5)`
+
+|`FLT(i)`
+|`INTEGER` |`REAL` 
+|converts an integer to a real
+
+|`HIRE(sound [, name])`
+|`STRING`, optional `STRING` |`VOICE`
+|creates a voice for a requested sound and optional voice name
+
+|`HIRE(program [, name])` 
+|`INTEGER`, optional `STRING` |`VOICE` 
+|creates a voice for a program number and optional voice name
+
+|`LEN(a)` |array |`INTEGER` |length of an array
+
+|`LENGTH(ph)` |`PHRASE` |`INTEGER` 
+|length of a phrase in ticks
+
+|`MAX(a, b)` `MIN(a, b)`
+|two `INTEGER` or `REAL` values 
+|`INTEGER` if both arguments are integers, otherwise `REAL` 
+|larger or smaller value
+
+|`MIDIIN()` 
+|none |`SIGNAL OF INTEGER` 
+|incoming MIDI messages
+
+|`MKPHRASE(a [, len])`
+|`ARRAY OF TONE`, optional `INTEGER` |`PHRASE`
+|builds a phrase; optional explicit length in ticks
+
+|`NOTES(ph)`
+|`PHRASE` |`ARRAY OF TONE` 
+|notes ordered by onset, chords from bottom to top
+
+|`NOW()` |none |`INTEGER`
+|current logical tick
+
+|`ODD(i)` |`INTEGER` |`BOOLEAN`
+|whether `i` is odd
+
+|`PITCHES(ph)`
+|`PHRASE` |`ARRAY OF INTEGER`
+|pitches in order, chords expanded bottom to top, rests omitted
+
+|`RAND(n)` |`INTEGER` |`INTEGER`
+|random integer from 0 through `n - 1`
+
+|`RATE()`
+|none |`INTEGER`
+|requests a rating from 0 to 9; returns `-1` if none is given
+
+|`READMIDI(path)`
+|`STRING` |`ARRAY OF PHRASE`
+|one phrase for each note-bearing MIDI track
+
+|`SECONDS(r)`
+|`INTEGER` or `REAL` |`INTEGER`
+|ticks corresponding to `r` seconds at the current tempo
+|===
+
+`NOTES(ph)` returns a fresh array.
+A rest is represented by a gap between onsets; notes in a chord have the same `t`.
+`MKPHRASE(a)` sorts its `TONE` array stably by onset and uses the end of the last note as its length.
+`MKPHRASE(a, len)` uses the explicit length.
+A phrase carries material, not a channel, controller or tempo.
+
+[[predeclared-proper-procedures]]
+=== Predeclared procedures
+
+[cols="1,2,1,3"]
+|===
+|Name |Argument type |Result type |Function
+
+|`ASSERT(b)` 
+|`BOOLEAN` |none 
+|raises a runtime error if `b` is false
+
+|`BEND(v)` 
+|`INTEGER` |none 
+|sets pitch bend on the current voice
+
+|`CC(c, v)`
+|two `INTEGER` values |none 
+|emits a control change
+
+|`DEC(v [, n])`
+|`VAR INTEGER`, optional `INTEGER` |none
+|decrements a variable by one or by `n`
+
+|`EMIT(s [, v])`
+|`SIGNAL`, optional value of the signal's type |none
+|emits a signal, optionally with a value
+
+|`INC(v [, n])`
+|`VAR INTEGER`, optional `INTEGER` |none
+|increments a variable by one or by `n`
+
+|`KILL(t)`
+|`TASK` |none
+|terminates a task and its descendants
+
+|`NEW(v [, n])`
+|`VAR` record or array; optional length for an open array |none
+|allocates a record or array
+
+|`NOTE(p, d [, v])`
+|two or three `INTEGER` values |none
+|emits a note without waiting
+
+|`PATCH(n)`
+|`INTEGER` |none
+|sets the current voice's program
+
+|`PEDAL(on)`
+|`BOOLEAN` |none
+|sets the sustain pedal
+
+|`PRINT(x)`
+|`STRING`, `INTEGER`, `REAL` or `BOOLEAN` |none
+|writes a value to the runtime log
+
+|`SOFT(on)`
+|`BOOLEAN` |none
+|sets the soft pedal
+
+|`TEMPO(bpm)`
+|`INTEGER` or `REAL` |none
+|sets the tempo
+|===
+
+`NOTE` defaults velocity to 80.
+Its timing and environment effects are described in <<emitting-events>>.
+
+[[predeclared-processes]]
+=== Predeclared processes
+
+[cols="1,2,1,3"]
+|===
+|Name |Argument type |Result type |Function
+
+|`AWAIT(s [, v])`
+|`SIGNAL`, optional `VAR` value of its signal type |none
+|waits for the next emission, optionally storing its value
+
+|`PLAY(ph)`
+|`PHRASE` |none
+|emits the phrase and waits for its length
+
+|`WAIT(d)`
+|`INTEGER` ticks |none
+|suspends the current process for a duration
+|===
+
+== Processes and time
+
+[[logical-time]]
+=== Logical time
+
+Time is an integer count of ticks, with 480 ticks per quarter note.
+`NOW()` returns the current tick.
+`TEMPO(bpm)` changes how ticks map to seconds from the current tick; it does not change existing tick values.
+The runtime converts ticks to sample positions or wall-clock time.
+`SECONDS(r)` returns the number of ticks corresponding to `r` seconds at the current tempo.
+
+=== Scheduling
+
+A process runs until it waits, a synchronous process call has not completed, a `PAR` has not completed, or the process terminates.
+Processes ready at the same tick run in first-in, first-out order.
+A newly started process is ready at once and is placed after processes already queued for that tick.
+Events emitted at the same tick are delivered in emission order.
+
+[[start-task]]
+=== START, TASK and termination
+
+`START P(args)` creates a child process at the current tick and yields a `TASK`.
+Arguments are evaluated once by the parent.
+The child inherits the parent's environment and receives a random generator seeded from the parent's seed and the child's ordinal number.
+
+A process terminates when its body has finished and all its children have terminated.
+Thus started processes are part of their parent's extent and there are no orphan processes.
+
+[NOTE]
+This parent-child extent rule is the Occam rule applied to started processes <<Occam84>>.
+
+`KILL(t)` aborts `t` and all its descendants at the current tick.
+Notes sounding from a killed process receive note-off events at that tick.
+Killing a terminated process has no effect.
+
+[[par-semantics]]
+=== PAR
+
+Each branch of `PAR` is a child process; branches start in textual order at the current tick.
+A branch is a statement sequence and may contain a `WITH`, call, loop or sequence.
+
+* Without `UNTIL`, `PAR` completes when every branch terminates.
+* `PAR ... UNTIL d END`, where `d` is an `INTEGER`, completes after `d * stretch` ticks or earlier if all branches terminate.
+* `PAR ... UNTIL s END`, where `s` is a signal, completes when `s` is emitted or earlier if all branches terminate.
+
+When `PAR` completes because of `UNTIL`, remaining branches are killed as by `KILL`, including their descendants.
+
+[[signals]]
+=== Signals
+
+`EMIT(s)` emits a signal; `EMIT(s, v)` emits a `SIGNAL OF T` with value `v`.
+`AWAIT(s)` suspends until `s` is emitted; `AWAIT(s, v)` also stores the emitted value in the `VAR` parameter `v`.
+
+Emission is instantaneous and has no memory.
+Every process already waiting on the signal becomes ready at that tick, in the order in which it began waiting.
+A process that starts waiting after an emission waits for the next one.
+A signal is not a buffered channel: it does not retain emissions, and the emitter never blocks.
+A rendezvous or buffered channel can be built from a signal and a record <<Berry92>>.
+
+[[voices]]
+=== Voices
+
+A piece is written for voices, not MIDI channels.
+A voice describes a part of the score and an instrument; the runtime maps it to port, channel and program.
+`HIRE(sound [, name])` accepts a sound name; `HIRE(program [, name])` accepts an integer program.
+The optional name defaults to the requested sound and repeated hires of the same sound are numbered.
+The return value of `HIRE` is of type `VOICE` (see <<basic-types>>).
+
+A runtime is assumed to have a list of discrete sounds; no specific order is assumed.
+Sounds are resolved by sound name, with the first match winning.
+Matching is based on the exact trimmed, case-insensitive name;
+alternatively a program number of 1 to 128 can be used;
+the `GM` module exports named program number constants.
+An unavailable sound is not an error; the runtime provides an embedded default and logs a warning once per voice instead.
+
+[[environment]]
+=== The environment
+
+Each process has an environment of predeclared variables.
+
+[cols="1,1,1,3"]
+|===
+|Name |Type |Default |Effect
+
+|`part`
+|`VOICE` |default voice 
+|voice that plays emitted events
+
+|`transpose`
+|`INTEGER` |0 
+|added to pitches passed to `NOTE` and `PLAY`
+
+|`loud`
+|`INTEGER` |0 
+|added to velocity; result is clamped to 1 through 127
+
+|`stretch`
+|`REAL` |1.0
+|multiplies durations passed to `WAIT`, `NOTE`, `PLAY` and `PAR UNTIL`
+
+|`gate`
+|`REAL` |1.0 
+|multiplies sounding note length without changing its rhythmic value
+
+|`vnoise`
+|`REAL` |0.0
+|scales a triangular random velocity factor from `-vnoise` to `+vnoise`; applied after `loud` and clamped to 1 through 127
+
+|`tnoise`
+|`REAL` |0.0
+|delays note onsets by a triangular random time from zero to `tnoise` milliseconds; logical time, waits and lengths are unchanged
+
+|`lnoise`
+|`REAL` |0.0
+|lengthens sounding notes by a triangular random time from zero to `lnoise` milliseconds; notes are not shortened
+
+|`restrike`
+|`REAL` |30.0
+|ignores a strike on a key still sounding if the current note began less than this many milliseconds ago; a later strike ends the current note and starts its own
+|===
+
+Values at or below zero disable `tnoise` and `lnoise`; values at or below zero disable restrike ignoring.
+Set `restrike` at least as high as `tnoise` so strikes spread by `tnoise` can still be recognised as one.
+
+[NOTE]
+The triangular time and length extensions are often set to about half of the desired maximum,
+so that most notes receive less than the maximum extension.
+
+`WITH` binds environment variables dynamically through the process tree.
+An environment variable may be read in an expression anywhere but changed only by `WITH`.
+Each of `vnoise`, `tnoise` and `lnoise` has a random stream per process; using one does not change the others or the piece's random choices.
+A zero value draws no random numbers.
+
+[NOTE]
+Dynamic bindings follow the Nyquist model of transformations <<Dannenberg97>>.
+
+[[emitting-events]]
+=== Emitting events
+
+[cols="2,3"]
+|===
+|Procedure |Effect at the current tick
+
+|`NOTE(p, d)` or `NOTE(p, d, v)` 
+|note-on at pitch `p + transpose`, velocity `v + loud` (default `v` is 80), on voice `part`;
+note-on may be delayed by `tnoise`, and the sounding length is `d * stretch * gate` adjusted by `lnoise`. It does not wait.
+
+|`CC(c, v)` 
+|control change `c` with value `v` on the channel of `part`
+
+|`PEDAL(on)` 
+|sends CC 64 with value 127 when true and 0 when false
+
+|`SOFT(on)` 
+|sends CC 67 with value 127 when true and 0 when false; the integrated synth scales note velocity by 0.75 while active
+
+|`PATCH(n)` 
+|program change `n` on `part`; sets `part.patch`, the lower-priority layer under `HIRE`
+
+|`BEND(v)` 
+|pitch bend from -8192 to 8191 on `part`
+
+|`TEMPO(bpm)` 
+|changes the tempo
+|===
+
+`NOTE` does not suspend its process: `NOTE(p, d); WAIT(d)` emits `p` for `d` and then advances.
+A strike on the same channel and key is ignored when the current note began less than `restrike` milliseconds earlier,
+measured from the actual note-on.
+Otherwise the current note ends and the new strike starts; the latest strike owns the key until its sounding length ends.
+
+`PLAY(ph)` emits phrase notes at their offsets, applying `transpose`, `loud`, `stretch`, `gate`, `tnoise`, `lnoise` and `restrike`,
+then waits for the phrase length.
+A phrase note without a velocity uses 80 plus `loud`.
+`PLAY` is equivalent to iterating over phrase notes with `NOTE` and waits.
+
+[[random]]
+=== Randomness
+
+`RAND(n)` returns an integer from 0 through `n - 1` from the current process's generator.
+Each process has its own generator, seeded from its parent's seed and its creation ordinal.
+yThe root process uses the piece seed.
+Random choices in one process therefore do not depend on how many random numbers other processes draw.
+`Pat.Choose` and `Pat.Heap` use the same generator.
+
+A piece seed is an integer from 0 through 2147483645.
+An invalid seed falls back to 1.
+
+== Phrase literals
+
+[[phrase]]
+=== Grammar
+
+A phrase literal is a compact notation for a finite sequence of notes and rests, similar to textual music notations such as Alda and abc.
+Its value has type `PHRASE`.
+It contains literal material only: no identifiers, expressions or parameters.
+Parameterised material is built with expressions and the pattern library.
+
+Elements are separated by whitespace. No whitespace is allowed inside a chord or between a repeat marker and its count.
+
+=== Elements
+
+[cols="1,2,3"]
+|===
+|Element |Example |Meaning
+
+|note
+|`c` `f#8` `bb4.` `a2~8`
+|pitch letter `a` through `g`, optional accidental, optional note value and optional ties
+
+|rest
+|`r` `r8`
+|silence of the given value
+
+|chord
+|`c/e/g` `d8/f#/a`
+|notes sounding together; the first note's value is the chord length
+
+|octave
+|`o4` `>` `<` 
+|sets the octave or moves it up or down by one
+
+|dynamic
+|`!mf` `!72`
+|sets velocity by name or by number
+
+|group
+|`[c d e]*3` `[c8 r8]*4`
+|repeats the enclosed elements
+
+|repeat
+|`c8*4` `c/e/g*2`
+|repeats a note, rest or chord
+
+|bar
+|`\|`
+|ignored; included for the reader
+|===
+
+=== Semantics
+
+A phrase is read from left to right.
+Three state variables are reset at the start of each literal:
+
+* octave, initially 4; `o4 c` is middle C, MIDI 60;
+* note value (duration), initially `4` (a quarter note);
+* velocity, initially unset, so the velocity is taken from the environment at play time.
+
+A note letter denotes a pitch in the current octave; moving to another letter does not change the octave.
+Thus `o4 b c` is B4 followed by C4, a seventh down; write `b >c` to step up.
+An accidental applies only to its note; there are no key signatures.
+A note value becomes the new sticky value; a note without a value uses the current one.
+Dots lengthen a note by half of the preceding value.
+A tie adds the following value to the note; `a2~8` is a half note plus an eighth, and `~` without a value adds the sticky value.
+
+Dynamics set the sticky velocity: `ppp` is 16, `pp` 33, `p` 49, `mp` 64, `mf` 80, `f` 96, `ff` 112 and `fff` 127.
+A group repeats its elements; state changes inside a group persist after it.
+
+The phrase value contains the notes and rests with their offsets, pitches, durations and velocities, and the total phrase length.
+A phrase literal is a constant expression and may appear in a `CONST` declaration.
+
+=== Not in a phrase literal
+
+Scale degrees, articulation marks, tuplet brackets, grace notes, lyrics and inline expressions are not part of the literal.
+Scale degrees can be mapped through `Pat.Degree`; articulation is expressed with `gate`; tuplets use values such as `12n`.
+
+[[modules]]
+== Modules
+
+A module is the compilation unit and the musical piece.
+Its body is the root process and begins at tick zero.
+The piece ends when the root process and all its descendants terminate.
+
+.Syntax:
+....
+module     = MODULE ident [';'] [ ImportList ] DeclarationSequence
+             [ BEGIN StatementSequence ] END ident ['.']
+ImportList = IMPORT import { [','] import } [';']
+import     = ident [ ':=' ident ]
+....
+
+The final period is optional in the parser. The module name after `END` must match the opening name.
+
+An import may give a local name to a module using `localName := ModuleName`.
+The compiler searches first among the project's modules and then among the standard library modules.
+A project module with the same name shadows a library module.
+
+== Definition of terms
+
+Assignment-compatible ::
+    A value can be assigned to a variable of the target type under the compatibility rules in <<types>>.
+
+Declared identifier ::
+    A name introduced by a module, procedure, process or type declaration; it is case-sensitive.
+
+Environment ::
+    The dynamically inherited values that determine performance transformations and the current voice.
+    
+Instant :: 
+    A point at a logical tick during which ready processes execute without advancing logical time.
+    
+Logical time ::
+    The integer tick count used by the scheduler; 480 ticks correspond to one quarter note.
+    
+Matching formal parameters ::
+    Procedure or process parameter types, parameter kinds and result types correspond exactly.
+    
+Process context ::
+    The module body or a process body, where time-consuming constructs are allowed.
+    
+Signal ::
+    An instantaneous, unbuffered emission that wakes processes already waiting on it.
+    
+Stream ::
+    A procedure value of type `PROCEDURE(): INTEGER`, called to obtain successive values.
+    
+Voice ::
+    A named musical part mapped by the runtime to an instrument and MIDI resources.
+
+[[host-grammar]]
+== Syntax of Kanon
+
+Here is the complete grammar of Kanon. 
+The lexer is supposed to supply identifiers, numbers, strings, durations and phrase tokens; 
+phrase contents use the separate grammar in <<phrase-grammar>>.
+
+.Syntax:
+....
+Kanon = module
+
+ident    = letter { letter | digit | '_' }
+integer  = digit { digit }
+real     = digit { digit } '.' { digit } [ ('E' | 'e') [ '+' | '-' ] digit { digit } ]
+string   = '"' { character } '"'
+duration = digit { digit } ('n' | 'N') { '.' }
+phrase   = '{' { character } '}'
+
+number = integer | real
+
+qualident = [ ident '.' ] ident
+identdef  = ident [ '*' ]
+
+ConstDeclaration = identdef '=' ConstExpression
+ConstExpression  = expression
+TypeDeclaration  = identdef '=' type
+type             = NamedType | ArrayType | RecordType | ProcedureType | ProcessType | SignalType
+NamedType        = qualident
+ArrayType        = ARRAY [ ConstExpression ] OF type
+RecordType       = RECORD [ FieldList { [';'] FieldList } ] END
+FieldList        = IdentList ':' type
+IdentList        = identdef { [','] identdef }
+ProcedureType    = PROCEDURE [ FormalParameters ]
+ProcessType      = PROCESS [ FormalParameters ]
+SignalType       = SIGNAL [ OF type ]
+VariableDeclaration = IdentList ':' type
+
+designator = qualident { selector }
+selector   = '.' ident | '[' ExpList ']' | '(' [ ExpList ] ')'
+ExpList    = expression { ',' expression }
+expression = SimpleExpression [ relation SimpleExpression ]
+relation   = '=' | '#' | '<' | '<=' | '>' | '>='
+SimpleExpression = [ '+' | '-' ] term { AddOperator term }
+AddOperator = '+' | '-' | OR
+term       = factor { MulOperator factor }
+MulOperator = '*' | '/' | DIV | MOD | '&'
+factor     = literal | ArrayConstructor | designator | '(' expression ')'
+           | '~' factor | StartExpression
+literal    = number | string | duration | phrase | TRUE | FALSE | NIL
+ArrayConstructor = '[' [ ExpList ] ']'
+StartExpression  = START designator
+
+statement = assignOrCall | IfStatement | WhileStatement | ForStatement | LoopStatement
+          | EXIT | ParStatement | WithStatement | StartExpression
+assignOrCall = designator [ ':=' expression ]
+StatementSequence = { statement [';'] }
+IfStatement = IF expression THEN StatementSequence
+              { ELSIF expression THEN StatementSequence }
+              [ ELSE StatementSequence ] END
+WhileStatement = WHILE expression DO StatementSequence END
+ForStatement = FOR ident ':=' expression TO expression [ BY ConstExpression ] DO StatementSequence END
+LoopStatement = LOOP StatementSequence END
+ParStatement = PAR StatementSequence { '|' StatementSequence } [ UNTIL expression ] END
+WithStatement = WITH binding { [','] binding } DO StatementSequence END
+binding = ident '=' expression
+
+ProcedureDeclaration = PROCEDURE identdef [ FormalParameters ] [';']
+                       DeclarationSequence [ BEGIN StatementSequence ] [ RETURN expression ] END ident
+ProcessDeclaration = PROCESS identdef [ FormalParameters ] [';']
+                     DeclarationSequence [ BEGIN StatementSequence ] END ident
+FormalParameters = '(' [ FPSection { [';'] FPSection } ] ')' [ ':' type ]
+FPSection = [ VAR ] ident { [','] ident } ':' type
+DeclarationSequence = [ CONST { ConstDeclaration [';'] } ]
+                      [ TYPE { TypeDeclaration [';'] } ]
+                      [ VAR { VariableDeclaration [';'] } ]
+                      { ProcedureDeclaration [';'] | ProcessDeclaration [';'] }
+
+module = MODULE ident [';'] [ ImportList ] DeclarationSequence
+         [ BEGIN StatementSequence ] END ident ['.']
+ImportList = IMPORT import { [','] import } [';']
+import = ident [ ':=' ident ]
+....
+
+[NOTE]
+The parser can resolve `qualident` using a lookahead:
+when an identifier is followed by a period and another identifier, it can be a module-qualified name;
+otherwise the period selects a field.
+
+[[phrase-grammar]]
+== Syntax of phrase literals
+
+.Syntax:
+....
+KanonPhrase = phrase
+
+note = ('a' | 'b' | 'c' | 'd' | 'e' | 'f' | 'g') [ '#' | 'b' ] [ length ] { '~' [ length ] }
+length = digit { digit } { '.' }
+rest = 'r' [ length ]
+octave = 'o' digit
+dynamic = '!' ( 'ppp' | 'pp' | 'p' | 'mp' | 'mf' | 'f' | 'ff' | 'fff' | digit { digit } )
+integer = digit { digit }
+
+phrase = { element }
+element = chord | rest [ repeat ] | octave | '>' | '<' | dynamic | group | '|'
+chord = note { '/' note } [ repeat ]
+group = '[' phrase ']' [ repeat ]
+repeat = '*' integer
+....
+
+
+
+[bibliography]
+== References
+
+* [[[Wi16]]] Niklaus Wirth, The Programming Language Oberon-07, 2016.
+
+* [[[Berry92]]] Gérard Berry and Georges Gonthier, “The Esterel synchronous programming language: Design, semantics, implementation,” Science of Computer Programming 19(2), 1992, pp. 87–152.
+
+* [[[Occam84]]] INMOS Ltd., Occam Programming Manual, Prentice Hall, 1984.
+
+* [[[Dannenberg97]]] Roger B. Dannenberg, “The Implementation of Nyquist, a Sound Synthesis Language,” Computer Music Journal 21(3), 1997.
+
+* [[[Taube04]]] Heinrich Taube, Notes from the Metalevel: An Introduction to Computer Composition, Swets & Zeitlinger, 2004.
+
+* [[[Alda]]] Dave Yarwood, Alda: A music programming language for musicians, 2015, https://alda.io.
+

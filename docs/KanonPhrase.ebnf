@@ -1,0 +1,29 @@
+// Kanon phrase literal between '{' and '}'
+
+KanonPhrase ::= phrase
+
+note ::= // ('a'..'g') ['#' | 'b'] [length] {'~' [length]}   name, accidental, note value, ties
+length ::= // digit {digit} {'.'}        denominator of the note value, dots lengthen by half
+rest ::= // 'r' [length]
+octave ::= // 'o' digit                   absolute octave, o4 contains middle c
+dynamic ::= // '!' ('ppp'|'pp'|'p'|'mp'|'mf'|'f'|'ff'|'fff' | digit {digit})
+integer ::= // digit {digit}
+
+phrase ::= { element }
+
+element ::=   chord
+            | rest [ repeat ] 
+            | octave 
+            | '>' 
+            | '<' 
+            | dynamic
+            | group 
+            | '|'
+
+chord ::= note { '/' note } [ repeat ]
+group ::= '[' phrase ']' [ repeat ]
+repeat ::= '*' integer
+
+%module ::= 'Shannon'
+%namespace ::= 'KanPhrase'
+%no_syntree ::= 'true'

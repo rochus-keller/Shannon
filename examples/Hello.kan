@@ -1,0 +1,11 @@
+// check lower-case syntax without semicolons plus line comments
+module Hello
+  var lead: voice
+begin
+  print("Hello")
+  lead := hire("Piano")
+  with part = lead do
+    play({ d4 e c <c g })
+  end
+  wait(1n)
+end Hello

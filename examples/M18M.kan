@@ -1,0 +1,93 @@
+MODULE M18M;
+(* One section of a Music-for-18-Musicians-like texture as an example of how to use Kanon:
+   a kotekan pair on marimbas, a canon on pianos, a breath layer, a string pad,
+   ended by a vibraphone cue. Chords of the cycle are passed as transpositions. *)
+
+IMPORT Pat;
+
+CONST
+  Subject = { o4 f#8 a c# e a c# };
+
+VAR
+  piano, marimba1, marimba2, voices, vibes, strings: VOICE;
+  cue: SIGNAL;
+
+PROCESS Half(mask, tones: ARRAY OF INTEGER; phase: INTEGER);
+(* one side of a kotekan: plays the tone cycle where the mask has a 1 *)
+VAR i: INTEGER;
+BEGIN
+  i := 0;
+  LOOP
+    IF mask[i MOD LEN(mask)] = 1 THEN
+      NOTE(tones[(i + phase) MOD LEN(tones)], 8n)
+    END;
+    WAIT(8n); INC(i)
+  END
+END Half;
+
+PROCESS Layer(subject: PHRASE; delay: INTEGER);
+BEGIN
+  WAIT(delay);
+  LOOP PLAY(subject) END
+END Layer;
+
+PROCESS Canon(subject: PHRASE; voices, delay: INTEGER);
+VAR v: INTEGER;
+BEGIN
+  FOR v := 0 TO voices - 1 DO
+    START Layer(subject, v * delay)
+  END
+END Canon;
+
+PROCESS Breath(p: INTEGER);
+(* a held voice with a CC11 swell over one breath, then a pause *)
+VAR i: INTEGER;
+BEGIN
+  LOOP
+    NOTE(p, 2 * 1n);
+    FOR i := 0 TO 15 DO
+      CC(11, 40 + Pat.Arch(i, 16, 80)); WAIT(8n)
+    END;
+    WAIT(RAND(4) * 4n)
+  END
+END Breath;
+
+PROCESS Pad(tones: ARRAY OF INTEGER);
+BEGIN
+  LOOP
+    NOTE(tones[0] - 12, 1n); NOTE(tones[2], 1n); WAIT(1n)
+  END
+END Pad;
+
+PROCESS Cue(bars: INTEGER);
+BEGIN
+  WAIT(bars * 1n);
+  PLAY({ o5 !ff f#16 a >c# e });
+  EMIT(cue)
+END Cue;
+
+PROCESS Section(root, bars: INTEGER);
+VAR tones: ARRAY OF INTEGER;
+BEGIN
+  tones := Pitches({ o3 f# a >c# e });
+  WITH transpose = root DO
+    PAR
+    | WITH part = marimba1 DO Half(Pat.Euclid(5, 8), tones, 0) END
+    | WITH part = marimba2 DO Half(Pat.Complement(Pat.Euclid(5, 8)), tones, 2) END
+    | WITH part = piano DO Canon(Subject, 3, 2 * 4n) END
+    | WITH part = voices, loud = -10 DO Breath(tones[1]) END
+    | WITH part = strings, loud = -20 DO Pad(tones) END
+    | WITH part = vibes DO Cue(bars) END
+    UNTIL cue
+    END
+  END
+END Section;
+
+BEGIN
+  TEMPO(100);
+  piano := HIRE("Acoustic Grand Piano"); marimba1 := HIRE("Marimba"); marimba2 := HIRE("Marimba");
+  voices := HIRE("Choir Aahs", "Voices"); vibes := HIRE("Vibraphone"); strings := HIRE("String Ensemble 1", "Strings");
+  Section(0, 16);
+  Section(-2, 12);
+  Section(3, 16)
+END M18M.

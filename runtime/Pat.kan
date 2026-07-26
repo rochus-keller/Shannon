@@ -1,0 +1,88 @@
+MODULE Pat;
+(* pattern library *)
+
+PROCEDURE Cycle*(a: ARRAY OF INTEGER): PROCEDURE(): INTEGER;
+VAR i: INTEGER;
+  PROCEDURE Next(): INTEGER;
+  VAR x: INTEGER;
+  BEGIN x := a[i]; i := (i + 1) MOD LEN(a) RETURN x END Next;
+BEGIN i := 0 RETURN Next END Cycle;
+
+PROCEDURE Heap*(a: ARRAY OF INTEGER): PROCEDURE(): INTEGER;
+VAR b: ARRAY OF INTEGER; i: INTEGER;
+  PROCEDURE Shuffle();
+  VAR j, k, t: INTEGER;
+  BEGIN
+    FOR j := LEN(b) - 1 TO 1 BY -1 DO
+      k := RAND(j + 1); t := b[j]; b[j] := b[k]; b[k] := t
+    END
+  END Shuffle;
+  PROCEDURE Next(): INTEGER;
+  VAR x: INTEGER;
+  BEGIN
+    IF i = 0 THEN Shuffle() END;
+    x := b[i]; i := (i + 1) MOD LEN(b)
+  RETURN x END Next;
+BEGIN
+  NEW(b, LEN(a));
+  FOR i := 0 TO LEN(a) - 1 DO b[i] := a[i] END;
+  i := 0
+RETURN Next END Heap;
+
+PROCEDURE Choose*(a: ARRAY OF INTEGER): INTEGER;
+RETURN a[RAND(LEN(a))] END Choose;
+
+PROCEDURE Euclid*(k, n: INTEGER): ARRAY OF INTEGER;
+VAR m: ARRAY OF INTEGER; i: INTEGER;
+BEGIN
+  NEW(m, n);
+  FOR i := 0 TO n - 1 DO
+    IF ((i + 1) * k) DIV n # (i * k) DIV n THEN m[i] := 1 ELSE m[i] := 0 END
+  END
+RETURN m END Euclid;
+
+PROCEDURE Complement*(m: ARRAY OF INTEGER): ARRAY OF INTEGER;
+VAR c: ARRAY OF INTEGER; i: INTEGER;
+BEGIN
+  NEW(c, LEN(m));
+  FOR i := 0 TO LEN(m) - 1 DO c[i] := 1 - m[i] END
+RETURN c END Complement;
+
+PROCEDURE Mask*(s: STRING): ARRAY OF INTEGER;
+VAR m: ARRAY OF INTEGER;
+BEGIN
+  NEW(m, 0) (* TODO: needs string indexing, not in the language yet *)
+RETURN m END Mask;
+
+PROCEDURE Rotate*(VAR a: ARRAY OF INTEGER; n: INTEGER);
+VAR b: ARRAY OF INTEGER; i: INTEGER;
+BEGIN
+  NEW(b, LEN(a));
+  FOR i := 0 TO LEN(a) - 1 DO b[(i + n) MOD LEN(a)] := a[i] END;
+  FOR i := 0 TO LEN(a) - 1 DO a[i] := b[i] END
+END Rotate;
+
+PROCEDURE Degree*(scale: ARRAY OF INTEGER; n: INTEGER): INTEGER;
+RETURN scale[n MOD LEN(scale)] + 12 * (n DIV LEN(scale)) END Degree;
+
+PROCEDURE Arch*(i, n, amp: INTEGER): INTEGER;
+VAR t: REAL;
+BEGIN
+  (* Bhaskara's approximation of sin(pi * t) *)
+  t := FLT(i) / FLT(n); t := t * (1.0 - t)
+RETURN FLOOR(amp * 16.0 * t / (5.0 - 4.0 * t) + 0.5) END Arch;
+
+PROCEDURE Line*(a, b, i, n: INTEGER): INTEGER;
+RETURN a + (b - a) * i DIV n END Line;
+
+PROCESS Voice*(pitch, dur, vel: PROCEDURE(): INTEGER; count: INTEGER);
+VAR i, d: INTEGER;
+BEGIN
+  FOR i := 1 TO count DO
+    d := dur();
+    NOTE(pitch(), d, vel());
+    WAIT(d)
+  END
+END Voice;
+
+END Pat.
