@@ -1,5 +1,24 @@
+(*
+* Copyright 2026 Rochus Keller <mailto:me@rochus-keller.ch>
+*
+* This file is part of the Shannon algorithmic composition environment.
+*
+* The following is the license that applies to this copy of the
+* application. For a license to use the application under conditions
+* other than those described here, please email to me@rochus-keller.ch.
+*
+* GNU General Public License Usage
+* This file may be used under the terms of the GNU General Public
+* License (GPL) versions 2.0 or 3.0 as published by the Free Software
+* Foundation and appearing in the file LICENSE.GPL included in
+* the packaging of this file. Please review the following information
+* to ensure GNU General Public Licensing requirements will be met:
+* http://www.fsf.org/licensing/licenses/info/gplv2.html and
+* http://www.gnu.org/copyleft/gpl.html.
+*)
+
 MODULE Pat;
-(* pattern library *)
+(* pattern library, signatures as in the language specification *)
 
 PROCEDURE Cycle*(a: ARRAY OF INTEGER): PROCEDURE(): INTEGER;
 VAR i: INTEGER;
@@ -72,8 +91,294 @@ BEGIN
   t := FLT(i) / FLT(n); t := t * (1.0 - t)
 RETURN FLOOR(amp * 16.0 * t / (5.0 - 4.0 * t) + 0.5) END Arch;
 
-PROCEDURE Line*(a, b, i, n: INTEGER): INTEGER;
-RETURN a + (b - a) * i DIV n END Line;
+
+(* streams after Common Music; no nesting, an element is an INTEGER *)
+
+PROCEDURE Copy*(a: ARRAY OF INTEGER): ARRAY OF INTEGER;
+VAR b: ARRAY OF INTEGER; i: INTEGER;
+BEGIN
+  NEW(b, LEN(a));
+  FOR i := 0 TO LEN(a) - 1 DO b[i] := a[i] END
+RETURN b END Copy;
+
+PROCEDURE Line*(a: ARRAY OF INTEGER): PROCEDURE(): INTEGER;
+VAR i: INTEGER;
+  PROCEDURE Next(): INTEGER;
+  VAR x: INTEGER;
+  BEGIN x := a[i]; IF i < LEN(a) - 1 THEN INC(i) END RETURN x END Next;
+BEGIN i := 0 RETURN Next END Line;
+
+PROCEDURE Palindrome*(a: ARRAY OF INTEGER; elide: BOOLEAN): PROCEDURE(): INTEGER;
+VAR b: ARRAY OF INTEGER; i, j, n: INTEGER;
+BEGIN
+  n := LEN(a);
+  IF elide & (n > 1) THEN NEW(b, 2 * n - 2) ELSE NEW(b, 2 * n) END;
+  FOR i := 0 TO n - 1 DO b[i] := a[i] END;
+  j := n;
+  IF elide & (n > 1) THEN
+    FOR i := n - 2 TO 1 BY -1 DO b[j] := a[i]; INC(j) END
+  ELSE
+    FOR i := n - 1 TO 0 BY -1 DO b[j] := a[i]; INC(j) END
+  END
+RETURN Cycle(b) END Palindrome;
+
+PROCEDURE Rotation*(a: ARRAY OF INTEGER; step: INTEGER): PROCEDURE(): INTEGER;
+VAR b: ARRAY OF INTEGER; i: INTEGER;
+  PROCEDURE Next(): INTEGER;
+  VAR x: INTEGER;
+  BEGIN
+    x := b[i]; INC(i);
+    IF i = LEN(b) THEN i := 0; Rotate(b, -step) END
+  RETURN x END Next;
+BEGIN b := Copy(a); i := 0 RETURN Next END Rotation;
+
+PROCEDURE Index*(w: ARRAY OF INTEGER): INTEGER;
+VAR i, s, r: INTEGER;
+BEGIN
+  s := 0;
+  FOR i := 0 TO LEN(w) - 1 DO s := s + w[i] END;
+  r := RAND(s); i := 0;
+  WHILE r >= w[i] DO r := r - w[i]; INC(i) END
+RETURN i END Index;
+
+PROCEDURE Weighted*(a, w: ARRAY OF INTEGER): INTEGER;
+RETURN a[Index(w)] END Weighted;
+
+PROCEDURE Weighting*(a, w: ARRAY OF INTEGER): PROCEDURE(): INTEGER;
+  PROCEDURE Next(): INTEGER;
+  RETURN a[Index(w)] END Next;
+RETURN Next END Weighting;
+
+PROCEDURE Markov*(states: ARRAY OF INTEGER; w: ARRAY OF ARRAY OF INTEGER; first: INTEGER): PROCEDURE(): INTEGER;
+VAR cur: INTEGER;
+  PROCEDURE Next(): INTEGER;
+  VAR x: INTEGER;
+  BEGIN x := states[cur]; cur := Index(w[cur]) RETURN x END Next;
+BEGIN cur := first RETURN Next END Markov;
+
+PROCEDURE Graph*(values: ARRAY OF INTEGER; next: ARRAY OF ARRAY OF INTEGER): PROCEDURE(): INTEGER;
+VAR cur: INTEGER;
+  PROCEDURE Next(): INTEGER;
+  VAR x: INTEGER;
+  BEGIN x := values[cur]; cur := next[cur][RAND(LEN(next[cur]))] RETURN x END Next;
+BEGIN cur := 0 RETURN Next END Graph;
+
+(* random functions after Common Music *)
+
+PROCEDURE Between*(lo, hi: INTEGER): INTEGER;
+RETURN lo + RAND(hi - lo) END Between;
+
+PROCEDURE Odds*(p: REAL): BOOLEAN;
+RETURN FLT(RAND(1000000)) < p * 1000000.0 END Odds;
+
+PROCEDURE Drunk*(n, width, lo, hi: INTEGER): INTEGER;
+VAR x: INTEGER;
+BEGIN
+  x := n + RAND(2 * width + 1) - width;
+  IF x < lo THEN x := lo + (lo - x) ELSIF x > hi THEN x := hi - (x - hi) END;
+  x := MAX(lo, MIN(hi, x))
+RETURN x END Drunk;
+
+PROCEDURE Walk*(first, width, lo, hi: INTEGER): PROCEDURE(): INTEGER;
+VAR x: INTEGER;
+  PROCEDURE Next(): INTEGER;
+  VAR y: INTEGER;
+  BEGIN y := x; x := Drunk(x, width, lo, hi) RETURN y END Next;
+BEGIN x := first RETURN Next END Walk;
+
+(* mappings *)
+
+PROCEDURE Interp*(x: INTEGER; env: ARRAY OF INTEGER): INTEGER;
+VAR i, y: INTEGER;
+BEGIN
+  IF x <= env[0] THEN y := env[1]
+  ELSE
+    i := 2;
+    WHILE (i < LEN(env) - 2) & (x > env[i]) DO i := i + 2 END;
+    IF x >= env[i] THEN y := env[i + 1]
+    ELSE y := env[i - 1] + (env[i + 1] - env[i - 1]) * (x - env[i - 2]) DIV (env[i] - env[i - 2])
+    END
+  END
+RETURN y END Interp;
+
+PROCEDURE Rescale*(x, lo, hi, newlo, newhi: INTEGER): INTEGER;
+RETURN newlo + (x - lo) * (newhi - newlo) DIV (hi - lo) END Rescale;
+
+PROCEDURE Discrete*(x, lo, hi: INTEGER; a: ARRAY OF INTEGER): INTEGER;
+VAR i: INTEGER;
+BEGIN
+  i := (x - lo) * LEN(a) DIV (hi - lo + 1);
+  i := MAX(0, MIN(LEN(a) - 1, i))
+RETURN a[i] END Discrete;
+
+PROCEDURE Morph*(a, b: ARRAY OF INTEGER; i, n: INTEGER): ARRAY OF INTEGER;
+VAR c: ARRAY OF INTEGER; k: INTEGER;
+BEGIN
+  NEW(c, MIN(LEN(a), LEN(b)));
+  FOR k := 0 TO LEN(c) - 1 DO c[k] := a[k] + (b[k] - a[k]) * i DIV n END
+RETURN c END Morph;
+
+PROCEDURE Sort*(a: ARRAY OF INTEGER): ARRAY OF INTEGER;
+VAR b: ARRAY OF INTEGER; i, j, x: INTEGER;
+BEGIN
+  b := Copy(a);
+  FOR i := 1 TO LEN(b) - 1 DO
+    x := b[i]; j := i - 1;
+    WHILE (j >= 0) & (b[MAX(j, 0)] > x) DO b[j + 1] := b[j]; DEC(j) END;
+    b[j + 1] := x
+  END
+RETURN b END Sort;
+
+(* pitch and tonality *)
+
+PROCEDURE Mode*(name: STRING): ARRAY OF INTEGER;
+VAR m: ARRAY OF INTEGER;
+BEGIN
+  IF (name = "major") OR (name = "ionian") THEN m := [0, 2, 4, 5, 7, 9, 11]
+  ELSIF name = "dorian" THEN m := [0, 2, 3, 5, 7, 9, 10]
+  ELSIF name = "phrygian" THEN m := [0, 1, 3, 5, 7, 8, 10]
+  ELSIF name = "lydian" THEN m := [0, 2, 4, 6, 7, 9, 11]
+  ELSIF name = "mixolydian" THEN m := [0, 2, 4, 5, 7, 9, 10]
+  ELSIF (name = "minor") OR (name = "aeolian") THEN m := [0, 2, 3, 5, 7, 8, 10]
+  ELSIF name = "locrian" THEN m := [0, 1, 3, 5, 6, 8, 10]
+  ELSIF name = "harmonic" THEN m := [0, 2, 3, 5, 7, 8, 11]
+  ELSIF name = "melodic" THEN m := [0, 2, 3, 5, 7, 9, 11]
+  ELSIF name = "pentatonic" THEN m := [0, 2, 4, 7, 9]
+  ELSIF name = "whole" THEN m := [0, 2, 4, 6, 8, 10]
+  ELSIF name = "octatonic" THEN m := [0, 2, 3, 5, 6, 8, 9, 11]
+  ELSIF name = "chromatic" THEN m := [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+  ELSE ASSERT(FALSE)
+  END
+RETURN m END Mode;
+
+PROCEDURE Scale*(root: INTEGER; mode: ARRAY OF INTEGER): ARRAY OF INTEGER;
+VAR s: ARRAY OF INTEGER; i: INTEGER;
+BEGIN
+  NEW(s, LEN(mode));
+  FOR i := 0 TO LEN(mode) - 1 DO s[i] := root + mode[i] END
+RETURN s END Scale;
+
+PROCEDURE Snap*(scale: ARRAY OF INTEGER; p: INTEGER): INTEGER;
+VAR i, d, best, res: INTEGER;
+BEGIN
+  best := 12; res := p;
+  FOR i := 0 TO LEN(scale) - 1 DO
+    d := (p - scale[i]) MOD 12;
+    IF d < best THEN best := d; res := p - d END;
+    IF (12 - d) MOD 12 < best THEN best := (12 - d) MOD 12; res := p + best END
+  END
+RETURN res END Snap;
+
+PROCEDURE Ambitus*(p, lo, hi: INTEGER): INTEGER;
+BEGIN
+  WHILE p > hi DO p := p - 12 END;
+  WHILE p < lo DO p := p + 12 END
+RETURN p END Ambitus;
+
+PROCEDURE Infinity*(n: INTEGER): ARRAY OF INTEGER;
+VAR a: ARRAY OF INTEGER; i: INTEGER;
+BEGIN
+  NEW(a, n);
+  IF n > 0 THEN a[0] := 0 END;
+  FOR i := 1 TO n - 1 DO
+    IF ODD(i) THEN a[i] := a[i DIV 2] + 1 ELSE a[i] := -a[i DIV 2] END
+  END
+RETURN a END Infinity;
+
+(* rhythm *)
+
+PROCEDURE Polygon*(k, n, offset: INTEGER): ARRAY OF INTEGER;
+VAR m: ARRAY OF INTEGER; i: INTEGER;
+BEGIN
+  NEW(m, n);
+  FOR i := 0 TO n - 1 DO m[i] := 0 END;
+  FOR i := 0 TO k - 1 DO m[(i * n DIV k + offset) MOD n] := 1 END
+RETURN m END Polygon;
+
+PROCEDURE Sieve*(moduli, residues: ARRAY OF INTEGER; n: INTEGER): ARRAY OF INTEGER;
+VAR m: ARRAY OF INTEGER; i, k: INTEGER;
+BEGIN
+  NEW(m, n);
+  FOR i := 0 TO n - 1 DO
+    m[i] := 0;
+    FOR k := 0 TO LEN(moduli) - 1 DO
+      IF i MOD moduli[k] = residues[k] MOD moduli[k] THEN m[i] := 1 END
+    END
+  END
+RETURN m END Sieve;
+
+PROCEDURE Split(x, min, w2, w3, w1: INTEGER; buf: ARRAY OF INTEGER; n: INTEGER): INTEGER;
+VAR w: ARRAY OF INTEGER; i, k: INTEGER;
+BEGIN
+  w := [0, 0, w1];
+  IF (x MOD 2 = 0) & (x DIV 2 >= min) THEN w[0] := w2 END;
+  IF (x MOD 3 = 0) & (x DIV 3 >= min) THEN w[1] := w3 END;
+  IF w[0] + w[1] = 0 THEN k := 2 ELSIF w[0] + w[1] + w[2] = 0 THEN k := 2 ELSE k := Index(w) END;
+  IF k = 2 THEN buf[n] := x; INC(n)
+  ELSE
+    FOR i := 1 TO k + 2 DO n := Split(x DIV (k + 2), min, w2, w3, w1, buf, n) END
+  END
+RETURN n END Split;
+
+PROCEDURE SieveTree*(span, min, w2, w3, w1: INTEGER): ARRAY OF INTEGER;
+VAR buf, res: ARRAY OF INTEGER; i, n: INTEGER;
+BEGIN
+  NEW(buf, span DIV MAX(min, 1) + 1);
+  n := Split(span, MAX(min, 1), w2, w3, w1, buf, 0);
+  NEW(res, n);
+  FOR i := 0 TO n - 1 DO res[i] := buf[i] END
+RETURN res END SieveTree;
+
+PROCEDURE Interference*(a, b: INTEGER): ARRAY OF INTEGER;
+VAR m, d: ARRAY OF INTEGER; i, n, g, x, y, last: INTEGER;
+BEGIN
+  x := a; y := b;
+  WHILE y # 0 DO g := x MOD y; x := y; y := g END;
+  n := a * b DIV x;
+  NEW(m, n);
+  g := 0;
+  FOR i := 0 TO n - 1 DO
+    IF (i MOD a = 0) OR (i MOD b = 0) THEN m[i] := 1; INC(g) ELSE m[i] := 0 END
+  END;
+  NEW(d, g);
+  g := 0; last := 0;
+  FOR i := 1 TO n DO
+    IF (i = n) OR (m[i MOD n] = 1) THEN d[g] := i - last; last := i; INC(g) END
+  END
+RETURN d END Interference;
+
+PROCEDURE BinaryToLength*(mask: ARRAY OF INTEGER; unit: INTEGER; legato: BOOLEAN): ARRAY OF INTEGER;
+VAR d: ARRAY OF INTEGER; i, n, k: INTEGER;
+BEGIN
+  IF ~legato THEN
+    NEW(d, LEN(mask));
+    FOR i := 0 TO LEN(mask) - 1 DO
+      IF mask[i] = 1 THEN d[i] := unit ELSE d[i] := -unit END
+    END
+  ELSE
+    n := 0;
+    FOR i := 0 TO LEN(mask) - 1 DO
+      IF (mask[i] = 1) OR (i = 0) THEN INC(n) END
+    END;
+    NEW(d, n); k := -1;
+    FOR i := 0 TO LEN(mask) - 1 DO
+      IF mask[i] = 1 THEN INC(k); d[k] := unit
+      ELSIF k < 0 THEN k := 0; d[0] := -unit
+      ELSIF d[k] < 0 THEN d[k] := d[k] - unit
+      ELSE d[k] := d[k] + unit
+      END
+    END
+  END
+RETURN d END BinaryToLength;
+
+PROCEDURE RestWeight*(d: ARRAY OF INTEGER; percent: INTEGER): ARRAY OF INTEGER;
+VAR r: ARRAY OF INTEGER; i: INTEGER;
+BEGIN
+  r := Copy(d);
+  FOR i := 0 TO LEN(r) - 1 DO
+    IF (r[i] > 0) & (RAND(100) < percent) THEN r[i] := -r[i] END
+  END
+RETURN r END RestWeight;
 
 PROCESS Voice*(pitch, dur, vel: PROCEDURE(): INTEGER; count: INTEGER);
 VAR i, d: INTEGER;
@@ -85,4 +390,513 @@ BEGIN
   END
 END Voice;
 
+(* real random distributions, after Xenakis (Formalized Music ch. I, IX) and Taube ch. 18 *)
+
+PROCEDURE Uniform*(): REAL;
+RETURN (FLT(RAND(67108864)) * 67108864.0 + FLT(RAND(67108864))) / 4503599627370496.0 END Uniform;
+
+PROCEDURE Expon*(mean: REAL): REAL;
+RETURN -mean * LN(1.0 - Uniform()) END Expon;
+
+PROCEDURE Gauss*(mu, sigma: REAL): REAL;
+RETURN mu + sigma * SQRT(-2.0 * LN(1.0 - Uniform())) * COS(6.283185307179586 * Uniform()) END Gauss;
+
+PROCEDURE Cauchy*(scale: REAL): REAL;
+VAR t: REAL;
+BEGIN t := 3.141592653589793 * (Uniform() - 0.5)
+RETURN scale * SIN(t) / COS(t) END Cauchy;
+
+PROCEDURE Logistic*(alpha, beta: REAL): REAL;
+VAR u: REAL;
+BEGIN u := Uniform()
+RETURN (beta - LN((1.0 - u) / u)) / alpha END Logistic;
+
+PROCEDURE Beta*(a, b: REAL): REAL;
+VAR y1, y2: REAL;
+BEGIN
+  y1 := 2.0; y2 := 2.0;
+  WHILE y1 + y2 > 1.0 DO
+    y1 := EXP(LN(Uniform()) / a); y2 := EXP(LN(Uniform()) / b)
+  END
+RETURN y1 / (y1 + y2) END Beta;
+
+PROCEDURE Linear*(a: REAL): REAL;
+RETURN a * (1.0 - SQRT(Uniform())) END Linear;
+
+PROCEDURE Poisson*(mean: REAL): INTEGER;
+VAR l, p: REAL; k: INTEGER;
+BEGIN
+  l := EXP(-mean); k := 0; p := Uniform();
+  WHILE p > l DO INC(k); p := p * Uniform() END
+RETURN k END Poisson;
+
+PROCEDURE Tendency*(x: INTEGER; lo, hi: ARRAY OF INTEGER): INTEGER;
+VAR a, b: INTEGER;
+BEGIN a := Interp(x, lo); b := Interp(x, hi);
+  IF b < a THEN b := a END
+RETURN a + RAND(b - a + 1) END Tendency;
+
+(* 1/f noise (Voss, after Roads ch. 19) and chaotic maps (Taube ch. 17) *)
+
+PROCEDURE Pink*(n, lo, hi: INTEGER): PROCEDURE(): INTEGER;
+VAR dice: ARRAY OF INTEGER; count, range, i: INTEGER;
+  PROCEDURE Next(): INTEGER;
+  VAR i, bit, s: INTEGER;
+  BEGIN
+    bit := 1; s := 0;
+    FOR i := 0 TO n - 1 DO
+      IF (count MOD (2 * bit)) DIV bit # ((count + 1) MOD (2 * bit)) DIV bit THEN dice[i] := RAND(range + 1) END;
+      s := s + dice[i]; bit := bit * 2
+    END;
+    INC(count)
+  RETURN lo + s END Next;
+BEGIN
+  NEW(dice, n); range := (hi - lo) DIV n;
+  FOR i := 0 TO n - 1 DO dice[i] := RAND(range + 1) END;
+  count := 0
+RETURN Next END Pink;
+
+PROCEDURE LogisticMap*(x0, lambda: REAL): PROCEDURE(): REAL;
+VAR x: REAL;
+  PROCEDURE Next(): REAL;
+  VAR y: REAL;
+  BEGIN y := x; x := lambda * x * (1.0 - x) RETURN y END Next;
+BEGIN x := x0 RETURN Next END LogisticMap;
+
+PROCEDURE Henon*(x0, y0, a, b: REAL): PROCEDURE(): REAL;
+VAR x, y: REAL;
+  PROCEDURE Next(): REAL;
+  VAR t: REAL;
+  BEGIN t := x; x := 1.0 - a * x * x + y; y := b * t RETURN t END Next;
+BEGIN x := x0; y := y0 RETURN Next END Henon;
+
+(* rewriting and series *)
+
+PROCEDURE LSystem*(axiom: ARRAY OF INTEGER; rules: ARRAY OF ARRAY OF INTEGER; gens: INTEGER): ARRAY OF INTEGER;
+VAR cur, nxt: ARRAY OF INTEGER; g, i, j, n: INTEGER;
+BEGIN
+  cur := Copy(axiom);
+  FOR g := 1 TO gens DO
+    n := 0;
+    FOR i := 0 TO LEN(cur) - 1 DO
+      IF (cur[i] >= 0) & (cur[i] < LEN(rules)) & (LEN(rules[cur[i]]) > 0) THEN n := n + LEN(rules[cur[i]]) ELSE INC(n) END
+    END;
+    NEW(nxt, n); n := 0;
+    FOR i := 0 TO LEN(cur) - 1 DO
+      IF (cur[i] >= 0) & (cur[i] < LEN(rules)) & (LEN(rules[cur[i]]) > 0) THEN
+        FOR j := 0 TO LEN(rules[cur[i]]) - 1 DO nxt[n] := rules[cur[i]][j]; INC(n) END
+      ELSE nxt[n] := cur[i]; INC(n) END
+    END;
+    cur := nxt
+  END
+RETURN cur END LSystem;
+
+PROCEDURE Range*(first, step: INTEGER): PROCEDURE(): INTEGER;
+VAR x: INTEGER;
+  PROCEDURE Next(): INTEGER;
+  VAR y: INTEGER;
+  BEGIN y := x; x := x + step RETURN y END Next;
+BEGIN x := first RETURN Next END Range;
+
+PROCEDURE Copier*(s: PROCEDURE(): INTEGER; k: INTEGER): PROCEDURE(): INTEGER;
+VAR x, i: INTEGER;
+  PROCEDURE Next(): INTEGER;
+  BEGIN
+    IF i = 0 THEN x := s() END;
+    i := (i + 1) MOD k
+  RETURN x END Next;
+BEGIN i := 0 RETURN Next END Copier;
+
+(* higher-order Markov: a table row is n context states followed by one weight per state *)
+
+PROCEDURE MarkovAnalyze*(seq: ARRAY OF INTEGER; n, nstates: INTEGER): ARRAY OF ARRAY OF INTEGER;
+VAR t, u: ARRAY OF ARRAY OF INTEGER; rows, i, j, r: INTEGER; same: BOOLEAN;
+BEGIN
+  NEW(t, LEN(seq)); rows := 0;
+  FOR i := n TO LEN(seq) - 1 DO
+    r := 0; same := FALSE;
+    WHILE (r < rows) & ~same DO
+      same := TRUE; j := 0;
+      WHILE same & (j < n) DO same := t[r][j] = seq[i - n + j]; INC(j) END;
+      IF ~same THEN INC(r) END
+    END;
+    IF ~same THEN
+      NEW(t[rows], n + nstates);
+      FOR j := 0 TO n - 1 DO t[rows][j] := seq[i - n + j] END;
+      r := rows; INC(rows)
+    END;
+    INC(t[r][n + seq[i]])
+  END;
+  NEW(u, rows);
+  FOR r := 0 TO rows - 1 DO u[r] := t[r] END
+RETURN u END MarkovAnalyze;
+
+PROCEDURE MarkovN*(states: ARRAY OF INTEGER; table: ARRAY OF ARRAY OF INTEGER; n: INTEGER; first: ARRAY OF INTEGER): PROCEDURE(): INTEGER;
+VAR ctx: ARRAY OF INTEGER;
+  PROCEDURE Next(): INTEGER;
+  VAR r, j, k, x: INTEGER; same: BOOLEAN; w: ARRAY OF INTEGER;
+  BEGIN
+    x := states[ctx[n - 1]];
+    r := 0; same := FALSE;
+    WHILE (r < LEN(table)) & ~same DO
+      same := TRUE; j := 0;
+      WHILE same & (j < n) DO same := table[r][j] = ctx[j]; INC(j) END;
+      IF ~same THEN INC(r) END
+    END;
+    IF same THEN
+      NEW(w, LEN(states));
+      FOR k := 0 TO LEN(states) - 1 DO w[k] := table[r][n + k] END;
+      k := Index(w)
+    ELSE k := RAND(LEN(states)) END;
+    FOR j := 0 TO n - 2 DO ctx[j] := ctx[j + 1] END;
+    ctx[n - 1] := k
+  RETURN x END Next;
+BEGIN ctx := Copy(first) RETURN Next END MarkovN;
+
+(* pitch sets and sieves as 0/1 arrays (Xenakis, Herma and Sieves) *)
+
+PROCEDURE Union*(a, b: ARRAY OF INTEGER): ARRAY OF INTEGER;
+VAR c: ARRAY OF INTEGER; i: INTEGER;
+BEGIN
+  NEW(c, MIN(LEN(a), LEN(b)));
+  FOR i := 0 TO LEN(c) - 1 DO IF (a[i] # 0) OR (b[i] # 0) THEN c[i] := 1 ELSE c[i] := 0 END END
+RETURN c END Union;
+
+PROCEDURE Inter*(a, b: ARRAY OF INTEGER): ARRAY OF INTEGER;
+VAR c: ARRAY OF INTEGER; i: INTEGER;
+BEGIN
+  NEW(c, MIN(LEN(a), LEN(b)));
+  FOR i := 0 TO LEN(c) - 1 DO IF (a[i] # 0) & (b[i] # 0) THEN c[i] := 1 ELSE c[i] := 0 END END
+RETURN c END Inter;
+
+PROCEDURE SieveOf*(points: ARRAY OF INTEGER): ARRAY OF INTEGER;
+(* inverse of Sieve: pairs modulus, residue (smallest modulus first) whose union covers exactly the points *)
+VAR done, res: ARRAY OF INTEGER; n, p, m, i, k: INTEGER; fits: BOOLEAN;
+BEGIN
+  n := LEN(points); NEW(done, n); NEW(res, 2 * n); k := 0;
+  FOR p := 0 TO n - 1 DO
+    IF (points[p] # 0) & (done[p] = 0) THEN
+      m := 1; fits := FALSE;
+      WHILE ~fits DO
+        fits := TRUE; i := p MOD m;
+        WHILE fits & (i < n) DO fits := points[i] # 0; i := i + m END;
+        IF ~fits THEN INC(m) END
+      END;
+      i := p MOD m;
+      WHILE i < n DO done[i] := 1; i := i + m END;
+      res[k] := m; res[k + 1] := p MOD m; k := k + 2
+    END
+  END;
+  NEW(done, k);
+  FOR i := 0 TO k - 1 DO done[i] := res[i] END
+RETURN done END SieveOf;
+
+(* pitch classes and rows (Taube ch. 9) *)
+
+PROCEDURE Pcs*(a: ARRAY OF INTEGER): ARRAY OF INTEGER;
+VAR m, r: ARRAY OF INTEGER; i, k: INTEGER;
+BEGIN
+  NEW(m, 12); k := 0;
+  FOR i := 0 TO LEN(a) - 1 DO
+    IF m[a[i] MOD 12] = 0 THEN m[a[i] MOD 12] := 1; INC(k) END
+  END;
+  NEW(r, k); k := 0;
+  FOR i := 0 TO 11 DO IF m[i] # 0 THEN r[k] := i; INC(k) END END
+RETURN r END Pcs;
+
+PROCEDURE Normal*(a: ARRAY OF INTEGER): ARRAY OF INTEGER;
+(* normal order of a pitch-class set: the most compact rotation, ties by the smaller intervals from the left *)
+VAR s, best, cand: ARRAY OF INTEGER; i, j, n, k: INTEGER; better: BOOLEAN;
+BEGIN
+  s := Pcs(a); n := LEN(s); best := Copy(s);
+  FOR i := 1 TO n - 1 DO
+    NEW(cand, n);
+    FOR j := 0 TO n - 1 DO cand[j] := s[(i + j) MOD n] END;
+    better := FALSE; k := n - 1;
+    WHILE ~better & (k >= 1) DO
+      IF (cand[k] - cand[0]) MOD 12 < (best[k] - best[0]) MOD 12 THEN better := TRUE
+      ELSIF (cand[k] - cand[0]) MOD 12 > (best[k] - best[0]) MOD 12 THEN k := 0
+      ELSE DEC(k) END
+    END;
+    IF better THEN best := cand END
+  END
+RETURN best END Normal;
+
+PROCEDURE Row*(a: ARRAY OF INTEGER; kind: STRING; t: INTEGER): ARRAY OF INTEGER;
+(* twelve-tone operations on an integer row: "p" "r" "i" "ri", transposed by t *)
+VAR r: ARRAY OF INTEGER; i, n: INTEGER;
+BEGIN
+  n := LEN(a); NEW(r, n);
+  FOR i := 0 TO n - 1 DO
+    IF kind = "r" THEN r[i] := a[n - 1 - i] + t
+    ELSIF kind = "i" THEN r[i] := 2 * a[0] - a[i] + t
+    ELSIF kind = "ri" THEN r[i] := 2 * a[0] - a[n - 1 - i] + t
+    ELSE r[i] := a[i] + t END
+  END
+RETURN r END Row;
+
+(* tunings (Taube ch. 15) *)
+
+PROCEDURE Cents*(ratio: REAL): INTEGER;
+RETURN FLOOR(1200.0 * LN(ratio) / LN(2.0) + 0.5) END Cents;
+
+PROCEDURE Tuning*(cents: ARRAY OF INTEGER; root, degree: INTEGER): INTEGER;
+(* cents above MIDI note 0 of a scale degree; cents lists the steps above the root as in a Scala file:
+   without the root, the last entry is the octave *)
+VAR n, k, c: INTEGER;
+BEGIN n := LEN(cents); k := degree MOD n;
+  IF k = 0 THEN c := 0 ELSE c := cents[k - 1] END
+RETURN root * 100 + (degree DIV n) * cents[n - 1] + c END Tuning;
+
+PROCEDURE BendOf*(cents, range: INTEGER): INTEGER;
+(* 14-bit pitch bend value for a deviation in cents with a bend range of range semitones *)
+RETURN 8192 + cents * 8192 DIV (range * 100) END BendOf;
+
+
+(* arrays, pitch sets and real distributions; added for the etudes *)
+
+PROCEDURE IndexOf*(a: ARRAY OF INTEGER; x: INTEGER): INTEGER;
+(* index of the first x in a, -1 if absent *)
+VAR i: INTEGER;
+BEGIN
+  i := 0;
+  WHILE (i < LEN(a)) & (a[i] # x) DO INC(i) END;
+  IF i = LEN(a) THEN i := -1 END
+RETURN i END IndexOf;
+
+PROCEDURE Contains*(a: ARRAY OF INTEGER; x: INTEGER): BOOLEAN;
+RETURN IndexOf(a, x) >= 0 END Contains;
+
+PROCEDURE Append*(a, b: ARRAY OF INTEGER): ARRAY OF INTEGER;
+VAR c: ARRAY OF INTEGER; i: INTEGER;
+BEGIN
+  NEW(c, LEN(a) + LEN(b));
+  FOR i := 0 TO LEN(a) - 1 DO c[i] := a[i] END;
+  FOR i := 0 TO LEN(b) - 1 DO c[LEN(a) + i] := b[i] END
+RETURN c END Append;
+
+PROCEDURE Remove*(a: ARRAY OF INTEGER; i: INTEGER): ARRAY OF INTEGER;
+(* copy of a without element i *)
+VAR c: ARRAY OF INTEGER; j: INTEGER;
+BEGIN
+  NEW(c, LEN(a) - 1);
+  FOR j := 0 TO LEN(a) - 2 DO
+    IF j < i THEN c[j] := a[j] ELSE c[j] := a[j + 1] END
+  END
+RETURN c END Remove;
+
+PROCEDURE Shuffle*(a: ARRAY OF INTEGER): ARRAY OF INTEGER;
+(* random permutation of a, Fisher-Yates on a copy *)
+VAR b: ARRAY OF INTEGER; j, k, t: INTEGER;
+BEGIN
+  b := Copy(a);
+  FOR j := LEN(b) - 1 TO 1 BY -1 DO
+    k := RAND(j + 1); t := b[j]; b[j] := b[k]; b[k] := t
+  END
+RETURN b END Shuffle;
+
+PROCEDURE Nearest*(a: ARRAY OF INTEGER; p: INTEGER): INTEGER;
+(* element of a nearest to p, the lower one on a tie *)
+VAR i, best: INTEGER;
+BEGIN
+  best := a[0];
+  FOR i := 1 TO LEN(a) - 1 DO
+    IF (ABS(a[i] - p) < ABS(best - p)) OR ((ABS(a[i] - p) = ABS(best - p)) & (a[i] < best)) THEN best := a[i] END
+  END
+RETURN best END Nearest;
+
+PROCEDURE PcIn*(p: INTEGER; pcs: ARRAY OF INTEGER): BOOLEAN;
+(* whether the pitch class of p is in pcs; pcs may hold pitches or pitch classes *)
+VAR i: INTEGER;
+BEGIN
+  i := 0;
+  WHILE (i < LEN(pcs)) & ((p - pcs[i]) MOD 12 # 0) DO INC(i) END
+RETURN i < LEN(pcs) END PcIn;
+
+PROCEDURE Pool*(pcs: ARRAY OF INTEGER; lo, hi: INTEGER): ARRAY OF INTEGER;
+(* all pitches from lo through hi whose pitch class is in pcs, ascending *)
+VAR res: ARRAY OF INTEGER; p, n: INTEGER;
+BEGIN
+  n := 0;
+  FOR p := lo TO hi DO IF PcIn(p, pcs) THEN INC(n) END END;
+  NEW(res, n); n := 0;
+  FOR p := lo TO hi DO IF PcIn(p, pcs) THEN res[n] := p; INC(n) END END
+RETURN res END Pool;
+
+PROCEDURE Clamp*(x, lo, hi: INTEGER): INTEGER;
+RETURN MAX(lo, MIN(hi, x)) END Clamp;
+
+PROCEDURE UniformIn*(lo, hi: REAL): REAL;
+RETURN lo + Uniform() * (hi - lo) END UniformIn;
+
+PROCEDURE LogNormal*(median, sigma: REAL): REAL;
+(* log-normal distribution: EXP of a normal with mean LN(median) *)
+RETURN EXP(Gauss(LN(median), sigma)) END LogNormal;
+
+PROCEDURE Join*(s: ARRAY OF PROCEDURE(): INTEGER): PROCEDURE(): ARRAY OF INTEGER;
+(* each call advances every stream once and returns a fresh array *)
+  PROCEDURE Next(): ARRAY OF INTEGER;
+  VAR a: ARRAY OF INTEGER; i: INTEGER;
+  BEGIN
+    NEW(a, LEN(s));
+    FOR i := 0 TO LEN(s) - 1 DO a[i] := s[i]() END
+  RETURN a END Next;
+RETURN Next END Join;
+
+PROCEDURE Accumulation*(a: ARRAY OF INTEGER): PROCEDURE(): INTEGER;
+(* a[0], a[0] a[1], a[0] a[1] a[2], ... up to the whole array, then again *)
+VAR i, n: INTEGER;
+  PROCEDURE Next(): INTEGER;
+  VAR x: INTEGER;
+  BEGIN
+    x := a[i]; INC(i);
+    IF i > n THEN i := 0; INC(n); IF n = LEN(a) THEN n := 0 END END
+  RETURN x END Next;
+BEGIN i := 0; n := 0 RETURN Next END Accumulation;
+
+PROCEDURE Vary*(x: INTEGER; pct: REAL): INTEGER;
+(* random variation in ±pct times x *)
+RETURN x + ROUND(FLT(x) * pct * (2.0 * Uniform() - 1.0)) END Vary;
+
+PROCEDURE Quantize*(x, step: INTEGER): INTEGER;
+(* nearest multiple of step, with ties upward *)
+BEGIN ASSERT(step > 0)
+RETURN ((x + step DIV 2) DIV step) * step END Quantize;
+
+PROCEDURE Reverse*(a: ARRAY OF INTEGER): ARRAY OF INTEGER;
+VAR b: ARRAY OF INTEGER; i: INTEGER;
+BEGIN
+  NEW(b, LEN(a));
+  FOR i := 0 TO LEN(a) - 1 DO b[i] := a[LEN(a) - 1 - i] END
+RETURN b END Reverse;
+
+PROCEDURE Repeat*(a: ARRAY OF INTEGER; n: INTEGER): ARRAY OF INTEGER;
+VAR b: ARRAY OF INTEGER; i, j: INTEGER;
+BEGIN
+  ASSERT(n >= 0);
+  NEW(b, LEN(a) * n);
+  FOR i := 0 TO n - 1 DO
+    FOR j := 0 TO LEN(a) - 1 DO b[i * LEN(a) + j] := a[j] END
+  END
+RETURN b END Repeat;
+
+PROCEDURE Key*(name: STRING): INTEGER;
+(* note names are matched against the phrase-literal spelling table *)
+VAR letters, accidentals, octaves: ARRAY OF STRING; pitches, offsets: ARRAY OF INTEGER;
+    i, j, k, result: INTEGER;
+BEGIN
+  letters := ["c", "d", "e", "f", "g", "a", "b"];
+  accidentals := ["", "#", "b"]; octaves := ["-1", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
+  pitches := [0, 2, 4, 5, 7, 9, 11]; offsets := [0, 1, -1];
+  result := -1;
+  FOR i := 0 TO LEN(letters) - 1 DO
+    FOR j := 0 TO LEN(accidentals) - 1 DO
+      FOR k := 0 TO LEN(octaves) - 1 DO
+        IF name = letters[i] + accidentals[j] + octaves[k] THEN result := k * 12 + pitches[i] + offsets[j] END
+      END
+    END
+  END
+RETURN result END Key;
+
+PROCEDURE Dyn*(name: STRING): INTEGER;
+(* phrase-literal dynamic values *)
+VAR names: ARRAY OF STRING; values: ARRAY OF INTEGER; i, result: INTEGER;
+BEGIN
+  names := ["ppp", "pp", "p", "mp", "mf", "f", "ff", "fff"];
+  values := [16, 33, 49, 64, 80, 96, 112, 127];
+  result := -1;
+  FOR i := 0 TO LEN(names) - 1 DO IF name = names[i] THEN result := values[i] END END
+RETURN result END Dyn;
+
+PROCEDURE Intervals*(a: ARRAY OF INTEGER): ARRAY OF INTEGER;
+VAR r: ARRAY OF INTEGER; i: INTEGER;
+BEGIN
+  NEW(r, MAX(0, LEN(a) - 1));
+  FOR i := 0 TO LEN(r) - 1 DO r[i] := a[i + 1] - a[i] END
+RETURN r END Intervals;
+
+PROCEDURE FromIntervals*(firstValue: INTEGER; iv: ARRAY OF INTEGER): ARRAY OF INTEGER;
+VAR r: ARRAY OF INTEGER; i: INTEGER;
+BEGIN
+  NEW(r, LEN(iv) + 1);
+  IF LEN(r) > 0 THEN r[0] := firstValue END;
+  FOR i := 0 TO LEN(iv) - 1 DO r[i + 1] := r[i] + iv[i] END
+RETURN r END FromIntervals;
+
+PROCEDURE Harmonize*(scale: ARRAY OF INTEGER; degree, n: INTEGER): ARRAY OF INTEGER;
+(* successive diatonic thirds *)
+VAR r: ARRAY OF INTEGER; k: INTEGER;
+BEGIN
+  ASSERT(n >= 0);
+  NEW(r, n);
+  FOR k := 0 TO n - 1 DO r[k] := Degree(scale, degree + 2 * k) END
+RETURN r END Harmonize;
+
+PROCEDURE ChordInvert*(chord: ARRAY OF INTEGER; n: INTEGER): ARRAY OF INTEGER;
+(* repeatedly moves an outer chord tone by an octave *)
+VAR r: ARRAY OF INTEGER; i: INTEGER;
+BEGIN
+  r := Sort(chord);
+  IF LEN(r) > 0 THEN
+    IF n > 0 THEN
+      FOR i := 1 TO n DO r[0] := r[0] + 12; r := Sort(r) END
+    ELSIF n < 0 THEN
+      FOR i := 1 TO -n DO r[LEN(r) - 1] := r[LEN(r) - 1] - 12; r := Sort(r) END
+    END
+  END
+RETURN r END ChordInvert;
+
+PROCEDURE ClosestPath*(source, target: ARRAY OF INTEGER): ARRAY OF INTEGER;
+(* octave-shifts each target independently toward its nearest source pitch *)
+VAR r: ARRAY OF INTEGER; i, p: INTEGER;
+BEGIN
+  NEW(r, LEN(target));
+  FOR i := 0 TO LEN(target) - 1 DO
+    r[i] := target[i];
+    IF LEN(source) > 0 THEN
+      p := Nearest(source, target[i]);
+      r[i] := target[i] + 12 * ((p - target[i] + 5) DIV 12)
+    END
+  END
+RETURN Sort(r) END ClosestPath;
+
+PROCEDURE Group*(a, sizes: ARRAY OF INTEGER): ARRAY OF ARRAY OF INTEGER;
+(* consecutive groups with cyclic sizes; the final group may be short *)
+VAR r: ARRAY OF ARRAY OF INTEGER; i, j, k, n, size, pos: INTEGER;
+BEGIN
+  ASSERT(LEN(sizes) > 0);
+  n := 0; pos := 0;
+  WHILE pos < LEN(a) DO
+    size := sizes[n MOD LEN(sizes)]; ASSERT(size > 0);
+    pos := pos + MIN(size, LEN(a) - pos); INC(n)
+  END;
+  NEW(r, n); pos := 0;
+  FOR i := 0 TO n - 1 DO
+    size := MIN(sizes[i MOD LEN(sizes)], LEN(a) - pos); NEW(r[i], size);
+    FOR j := 0 TO size - 1 DO r[i][j] := a[pos + j] END;
+    pos := pos + size
+  END
+RETURN r END Group;
+
+PROCEDURE PrimeForm*(a: ARRAY OF INTEGER): ARRAY OF INTEGER;
+(* Forte prime form, choosing the more left-packed transposition of N and its inversion *)
+VAR n, m, inv, r: ARRAY OF INTEGER; i, rootN, rootM: INTEGER; decided: BOOLEAN;
+BEGIN
+  n := Normal(a); NEW(inv, LEN(a));
+  FOR i := 0 TO LEN(a) - 1 DO inv[i] := (12 - a[i]) MOD 12 END;
+  m := Normal(inv);
+  r := n;
+  IF LEN(n) > 0 THEN
+    rootN := n[0]; rootM := m[0];
+    FOR i := 0 TO LEN(n) - 1 DO n[i] := (n[i] - rootN) MOD 12; m[i] := (m[i] - rootM) MOD 12 END;
+  END;
+  decided := FALSE;
+  FOR i := LEN(n) - 1 TO 1 BY -1 DO
+    IF ~decided THEN
+      IF m[i] < n[i] THEN r := m; decided := TRUE ELSIF m[i] > n[i] THEN decided := TRUE END
+    END
+  END
+RETURN r END PrimeForm;
+
 END Pat.
+

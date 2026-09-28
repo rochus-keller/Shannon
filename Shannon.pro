@@ -1,0 +1,82 @@
+QT  += core
+QT  -= Gui Widgets
+
+TARGET = shannon
+TEMPLATE = app
+
+INCLUDEPATH += .. ../LuaJIT-2.1/src
+
+DEFINES += _LJTOOLS_DONT_CREATE_TAIL_CALLS
+
+SOURCES += \
+    ShnMain.cpp \
+    ShnVorbis.c \
+    ShnAudioOut.cpp \
+    ShnMiniaudio.c \
+    ShnMidiOut.cpp \
+    ShnSmfWriter.cpp \
+    ShnWavWriter.cpp \
+    ShnSequencer.cpp \
+    ShnEventQueue.cpp \
+    ShnProject.cpp \
+    KanToken.cpp \
+    KanTokenType.cpp \
+    KanLexer.cpp \
+    KanAst.cpp \
+    KanParser2.cpp \
+    KanValidator2.cpp \
+    KanPhraseTokenType.cpp \
+    KanLjbcGen.cpp \
+    thirdparty/RtMidi.cpp \
+    ../LjTools/Engine2.cpp \
+    ../LjTools/LuaJitHelper.cpp \
+    ../LjTools/LuaJitComposer.cpp \
+    ../LjTools/LuaJitBytecode.cpp
+
+HEADERS += \
+    ShnEvent.h \
+    ShnAudioOut.h \
+    ShnMidiOut.h \
+    ShnSmfWriter.h \
+    ShnWavWriter.h \
+    ShnSequencer.h \
+    ShnEventQueue.h \
+    ShnProject.h \
+    KanRowCol.h \
+    KanValidator2.h \
+    KanLjbcGen.h \
+    KanAst.h \
+    KanLexer.h \
+    KanParser2.h \
+    KanTokenType.h \
+    KanPhraseTokenType.h \
+    KanToken.h \
+    ../LjTools/Engine2.h \
+    ../LjTools/LuaJitHelper.h \
+
+RESOURCES += Shannon.qrc
+
+win32 {
+    DEFINES += __WINDOWS_MM__
+    LIBS += -L../LuaJIT-2.1/src -llua51 -lwinmm -lole32
+}
+linux {
+    DEFINES += __LINUX_ALSA__
+    LIBS += ../LuaJIT-2.1/src/libluajit.a
+    LIBS += -lasound -lpthread -ldl -lm
+    QMAKE_LFLAGS += -rdynamic
+}
+macx {
+    DEFINES += __MACOSX_CORE__
+    LIBS += ../LuaJIT-2.1/src/libluajit.a
+    LIBS += -framework CoreMIDI -framework CoreAudio -framework CoreFoundation -framework AudioToolbox
+    QMAKE_LFLAGS += -rdynamic
+}
+
+CONFIG(debug, debug|release) {
+        DEFINES += _DEBUG
+}
+
+!win32 {
+    QMAKE_CXXFLAGS += -Wno-reorder -Wno-unused-parameter -Wno-unused-function -Wno-unused-variable
+}

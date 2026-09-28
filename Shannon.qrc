@@ -1,0 +1,7 @@
+<RCC>
+    <qresource prefix="/">
+        <file>runtime/Shannon.lua</file>
+        <file>runtime/Pat.kan</file>
+        <file alias="sounds/Velocity_Grand_Piano.sf3">thirdparty/Velocity_Grand_Piano.sf3</file>
+    </qresource>
+</RCC>

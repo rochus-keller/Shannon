@@ -14,7 +14,7 @@
 = The Kanon Algorithmic Composition Language
 :author: Rochus Keller
 :email: me@rochus-keller.ch
-:revdate: 2026-07-21
+:revdate: 2026-09-28
 :revremark: work in progress
 :sectnums:
 :toc: left
@@ -991,6 +991,344 @@ An import may give a local name to a module using `localName := ModuleName`.
 The compiler searches first among the project's modules and then among the standard library modules.
 A project module with the same name shadows a library module.
 
+== The standard library
+
+The standard library consists of Kanon modules.
+
+[[pat]]
+=== Pat
+
+A stream is a value of type `PROCEDURE(): INTEGER`; each call returns the next element.
+Combining streams of different periods gives independent cycles.
+
+The stream and random-function families follow the Common Music tradition <<Taube04>>.
+The rhythm and distribution procedures draw on algorithmic-composition techniques described by Xenakis and Roads <<Xenakis92>><<Roads96>>.
+
+.Examples: Combining streams
+....
+degree := Pat.Cycle(degrees)
+rhythm := Pat.Cycle([8n, 8n, 4n, 8n, 8n., 16n, 8n])
+vel := Pat.Cycle([90, 60, 70])
+loop
+  d := rhythm()
+  note(Pat.Degree(scale, degree()), d, vel())
+  wait(d)
+end
+....
+
+[[pat-streams]]
+==== Patterns and streams
+
+[cols="2,3"]
+|===
+|Declaration |Meaning
+
+|`Cycle(a: ARRAY OF INTEGER): PROCEDURE(): INTEGER` 
+|elements of `a` in order, repeating; the array is referenced, not copied
+
+|`Join(s: ARRAY OF PROCEDURE(): INTEGER): PROCEDURE(): ARRAY OF INTEGER`
+|draws once from each stream, in order, returning a new array on every call
+
+|`Accumulation(a: ARRAY OF INTEGER): PROCEDURE(): INTEGER`
+|growing prefixes of `a`: `a[0]`, `a[0] a[1]`, ... up to the whole array, then again
+
+|`Heap(a: ARRAY OF INTEGER): PROCEDURE(): INTEGER` 
+|random permutations of `a`, each element once per round
+
+|`Choose(a: ARRAY OF INTEGER): INTEGER` 
+|one element selected at random
+
+|`Euclid(k, n: INTEGER): ARRAY OF INTEGER` 
+|Bjorklund distribution of `k` onsets over `n` steps, as zeroes and ones <<Toussaint05>>
+
+|`Complement(m: ARRAY OF INTEGER): ARRAY OF INTEGER` 
+|one where `m` is zero and zero where it is one
+
+|`Mask(s: STRING): ARRAY OF INTEGER` 
+|currently returns an empty array; the runtime body marks string indexing as unimplemented
+
+|`Rotate(VAR a: ARRAY OF INTEGER; n: INTEGER)` 
+|rotates `a` in place by `n` positions to the right; negative values rotate left
+
+|`Degree(scale: ARRAY OF INTEGER; n: INTEGER): INTEGER` 
+|degree `n` of a scale, wrapping by octaves; `n` may be negative
+
+|`Arch(i, n, amp: INTEGER): INTEGER` 
+|rounded approximation of `amp * sin(pi * i / n)`, a swell over `n` steps
+
+|`Copy(a: ARRAY OF INTEGER): ARRAY OF INTEGER` 
+|copy of an array
+
+|`Contains(a: ARRAY OF INTEGER; x: INTEGER): BOOLEAN` 
+|whether `x` is an element of `a`
+
+|`IndexOf(a: ARRAY OF INTEGER; x: INTEGER): INTEGER` 
+|index of the first `x` in `a`, -1 if absent
+
+|`Append(a, b: ARRAY OF INTEGER): ARRAY OF INTEGER` 
+|the elements of `a` followed by those of `b`, as a new array
+
+|`Reverse(a: ARRAY OF INTEGER): ARRAY OF INTEGER`
+|reversed copy of `a`
+
+|`Repeat(a: ARRAY OF INTEGER; n: INTEGER): ARRAY OF INTEGER`
+|`n` copies of `a` concatenated; zero gives an empty array
+
+|`Remove(a: ARRAY OF INTEGER; i: INTEGER): ARRAY OF INTEGER` 
+|copy of `a` without element `i`
+
+|`Shuffle(a: ARRAY OF INTEGER): ARRAY OF INTEGER` 
+|random permutation of `a`, as a copy
+
+|`Line(a: ARRAY OF INTEGER): PROCEDURE(): INTEGER` 
+|elements in order, then the final element forever
+
+|`Palindrome(a: ARRAY OF INTEGER; elide: BOOLEAN): PROCEDURE(): INTEGER` 
+|forward then backward; `elide` omits repeated ends
+
+|`Rotation(a: ARRAY OF INTEGER; step: INTEGER): PROCEDURE(): INTEGER` 
+|cycles through a copy, rotating it left by `step` after each period
+
+|`Index(w: ARRAY OF INTEGER): INTEGER` 
+|weighted random index
+
+|`Weighted(a, w: ARRAY OF INTEGER): INTEGER` 
+|random element selected using integer weights
+
+|`Weighting(a, w: ARRAY OF INTEGER): PROCEDURE(): INTEGER` 
+|stream of random elements selected using integer weights
+
+|`Markov(states: ARRAY OF INTEGER; w: ARRAY OF ARRAY OF INTEGER; first: INTEGER): PROCEDURE(): INTEGER` 
+|first-order Markov stream; `w[i]` gives the successor weights of state `i`
+
+|`Graph(values: ARRAY OF INTEGER; next: ARRAY OF ARRAY OF INTEGER): PROCEDURE(): INTEGER` 
+|random walk from node zero through successor indices
+|===
+
+[[pat-random]]
+==== Random functions and mappings
+
+[cols="2,3"]
+|===
+|Declaration |Meaning
+
+|`Between(lo, hi: INTEGER): INTEGER` 
+|random integer from `lo` through `hi - 1`
+
+|`Odds(p: REAL): BOOLEAN` 
+|true with probability `p`
+
+|`Vary(x: INTEGER; pct: REAL): INTEGER`
+|adds uniform random variation within `±pct * x`
+
+|`Quantize(x, step: INTEGER): INTEGER`
+|nearest multiple of `step`, with ties rounded upward
+
+|`Drunk(n, width, lo, hi: INTEGER): INTEGER` 
+|random step of at most `width`, reflected at bounds and constrained to `lo` through `hi`
+
+|`Walk(first, width, lo, hi: INTEGER): PROCEDURE(): INTEGER` 
+|stream of values from a random walk using `Drunk`
+
+|`Interp(x: INTEGER; env: ARRAY OF INTEGER): INTEGER` 
+|piecewise-linear breakpoint function `[x0, y0, x1, y1, ...]`, held beyond its ends
+
+|`Rescale(x, lo, hi, newlo, newhi: INTEGER): INTEGER` 
+|linear rescaling
+
+|`Discrete(x, lo, hi: INTEGER; a: ARRAY OF INTEGER): INTEGER` 
+|element of `a` corresponding to `x` in the inclusive range
+
+|`Morph(a, b: ARRAY OF INTEGER; i, n: INTEGER): ARRAY OF INTEGER` 
+|element-wise interpolation from `a` to `b` at step `i` of `n`
+
+|`Sort(a: ARRAY OF INTEGER): ARRAY OF INTEGER` 
+|ascending copy of `a`
+
+|`Mode(name: STRING): ARRAY OF INTEGER` 
+|pitch classes of major/ionian, dorian, phrygian, lydian, mixolydian, minor/aeolian, locrian, harmonic, melodic, pentatonic, whole-tone, octatonic or chromatic modes
+
+|`Scale(root: INTEGER; mode: ARRAY OF INTEGER): ARRAY OF INTEGER` 
+|`root \+ mode[i]`, usable with `Degree`
+
+|`Snap(scale: ARRAY OF INTEGER; p: INTEGER): INTEGER` 
+|moves `p` to the nearest pitch class of `scale`, down on a tie
+
+|`Ambitus(p, lo, hi: INTEGER): INTEGER` 
+|moves `p` by octaves into `lo` through `hi`
+
+|`Nearest(a: ARRAY OF INTEGER; p: INTEGER): INTEGER` 
+|element of `a` nearest to `p`, the lower one on a tie
+
+|`PcIn(p: INTEGER; pcs: ARRAY OF INTEGER): BOOLEAN` 
+|whether the pitch class of `p` occurs in `pcs`, which may hold pitches or pitch classes
+
+|`Pool(pcs: ARRAY OF INTEGER; lo, hi: INTEGER): ARRAY OF INTEGER` 
+|all pitches from `lo` through `hi` whose pitch class occurs in `pcs`, ascending
+
+|`Clamp(x, lo, hi: INTEGER): INTEGER` 
+|`x` limited to `lo` through `hi`
+|===
+
+[[pat-rhythm]]
+==== Rhythm, distributions and sequences
+
+[cols="2,3"]
+|===
+|Declaration |Meaning
+
+|`Infinity(n: INTEGER): ARRAY OF INTEGER` 
+|first `n` terms of Nørgård's infinity series
+
+|`Polygon(k, n, offset: INTEGER): ARRAY OF INTEGER` 
+|`k` evenly spaced onsets in `n` steps, rotated by `offset`, as zeroes and ones
+
+|`Sieve(moduli, residues: ARRAY OF INTEGER; n: INTEGER): ARRAY OF INTEGER` 
+|union of residue classes as zeroes and ones over `n` steps
+
+|`SieveTree(span, min, w2, w3, w1: INTEGER): ARRAY OF INTEGER` 
+|recursively divides `span` by two or three using weights, retaining durations down to `min`
+
+|`Interference(a, b: INTEGER): ARRAY OF INTEGER` 
+|Schillinger resultant of periods `a` and `b`, as durations in steps
+
+|`BinaryToLength(mask: ARRAY OF INTEGER; unit: INTEGER; legato: BOOLEAN): ARRAY OF INTEGER` 
+|converts a zero/one mask to durations; zeroes are rests or, in legato mode, extensions of the preceding note
+
+|`RestWeight(d: ARRAY OF INTEGER; percent: INTEGER): ARRAY OF INTEGER` 
+|turns each duration into a rest with the given percentage probability
+
+|`Uniform(): REAL` 
+|uniform value in `[0, 1)` with 52 bits, from the process generator
+
+|`UniformIn(lo, hi: REAL): REAL` 
+|uniform value in `[lo, hi)`
+
+|`LogNormal(median, sigma: REAL): REAL` 
+|log-normal distribution: `EXP` of a normal with mean `LN(median)` and deviation `sigma`
+
+|`Expon(mean: REAL): REAL` 
+|exponential distribution
+
+|`Gauss(mu, sigma: REAL): REAL` 
+|normal distribution using Box-Muller
+
+|`Cauchy(scale: REAL): REAL` `Logistic(alpha, beta: REAL): REAL` 
+|Cauchy and logistic distributions
+
+|`Beta(a, b: REAL): REAL` 
+|beta distribution using Jöhnk's method
+
+|`Linear(a: REAL): REAL`
+|Xenakis linear law on `[0, a]`, densest at zero
+
+|`Poisson(mean: REAL): INTEGER`
+|number of events in a cell with mean density `mean`
+
+|`Tendency(x: INTEGER; lo, hi: ARRAY OF INTEGER): INTEGER`
+|uniform value between breakpoint functions `lo` and `hi` at `x`, following the tendency-mask method
+
+|`Intervals(a: ARRAY OF INTEGER): ARRAY OF INTEGER`
+|successive differences of `a`
+
+|`FromIntervals(start: INTEGER; iv: ARRAY OF INTEGER): ARRAY OF INTEGER`
+|reconstructs a sequence from its first value and successive differences
+
+|`Group(a, sizes: ARRAY OF INTEGER): ARRAY OF ARRAY OF INTEGER`
+|consecutive groups using cyclic sizes; the last group may be shorter
+
+|`Pink(n, lo, hi: INTEGER): PROCEDURE(): INTEGER`
+|1/f noise using Voss's method with `n` dice, mapped to `lo` through `hi`
+
+|`LogisticMap(x0, lambda: REAL): PROCEDURE(): REAL`
+|logistic map `x := lambda * x * (1 - x)`, yielding `x0` first
+
+|`Henon(x0, y0, a, b: REAL): PROCEDURE(): REAL`
+|`x` series of the Hénon map
+
+|`LSystem(axiom: ARRAY OF INTEGER; rules: ARRAY OF ARRAY OF INTEGER; gens: INTEGER): ARRAY OF INTEGER`
+|performs `gens` parallel rewritings; empty rules and symbols without rules remain unchanged
+
+|`Range(first, step: INTEGER): PROCEDURE(): INTEGER`
+|arithmetic series
+
+|`Copier(s: PROCEDURE(): INTEGER; k: INTEGER): PROCEDURE(): INTEGER`
+|repeats each value of `s` `k` times
+|===
+
+[[pat-markov]]
+==== Higher-order Markov chains, sets and tuning
+
+[cols="2,3"]
+|===
+|Declaration |Meaning
+
+|`MarkovAnalyze(seq: ARRAY OF INTEGER; n, nstates: INTEGER): ARRAY OF ARRAY OF INTEGER` 
+|transition table of order `n`; each row contains `n` context states and one count per state
+
+|`MarkovN(states: ARRAY OF INTEGER; table: ARRAY OF ARRAY OF INTEGER; n: INTEGER; first: ARRAY OF INTEGER): PROCEDURE(): INTEGER` 
+|order-`n` Markov stream; `first` is the initial context array; an unseen context selects uniformly
+
+|`Union(a, b: ARRAY OF INTEGER): ARRAY OF INTEGER` `Inter(a, b: ARRAY OF INTEGER): ARRAY OF INTEGER` 
+|union and intersection of zero/one arrays
+
+|`SieveOf(points: ARRAY OF INTEGER): ARRAY OF INTEGER` 
+|modulus/residue pairs whose sieve is `points`, with smallest moduli first
+
+|`Pcs(a: ARRAY OF INTEGER): ARRAY OF INTEGER` 
+|ascending pitch classes without repetition
+
+|`Normal(a: ARRAY OF INTEGER): ARRAY OF INTEGER` 
+|normal order of the pitch-class set
+
+|`PrimeForm(a: ARRAY OF INTEGER): ARRAY OF INTEGER`
+|Forte prime form, choosing the more left-packed of the normal form and its inversion
+
+|`Key(name: STRING): INTEGER`
+|MIDI pitch for a lowercase note name with optional accidental and octave; -1 if unknown
+
+|`Dyn(name: STRING): INTEGER`
+|phrase-literal dynamic value; -1 if unknown
+
+|`Harmonize(scale: ARRAY OF INTEGER; degree, n: INTEGER): ARRAY OF INTEGER`
+|`n` stacked thirds of `scale`, beginning at `degree`
+
+|`ChordInvert(chord: ARRAY OF INTEGER; n: INTEGER): ARRAY OF INTEGER`
+|sorted copy with the lowest note raised or highest note lowered by octaves `n` times
+
+|`ClosestPath(from, to: ARRAY OF INTEGER): ARRAY OF INTEGER`
+|octave-shifts each pitch in `to` nearest to its nearest pitch in `from`, then sorts
+
+|`Row(a: ARRAY OF INTEGER; kind: STRING; t: INTEGER): ARRAY OF INTEGER` 
+|row operation `p`, `r`, `i` or `ri`, transposed by `t`
+
+|`Cents(ratio: REAL): INTEGER` 
+|`1200 \* log2(ratio)`, rounded
+
+|`Tuning(cents: ARRAY OF INTEGER; root, degree: INTEGER): INTEGER` 
+|cents above MIDI note zero for a scale degree in the given tuning; entries are offsets above the root and the last entry is the octave
+
+|`BendOf(cents, range: INTEGER): INTEGER` 
+|14-bit pitch-bend value for a deviation in cents and a semitone bend range
+|===
+
+`Pat` also provides `Voice`, a process whose pitch, duration and velocity parameters are integer streams:
+
+.Examples: A Pat.Voice process
+....
+process Voice*(pitch, dur, vel: PROCEDURE(): INTEGER; count: INTEGER)
+  var i, d: INTEGER
+begin
+  for i := 1 to count do
+    d := dur()
+    note(pitch(), d, vel())
+    wait(d)
+  end
+end Voice
+....
+
+The `Voice` process can be used as a `PAR` branch, because a branch is a statement sequence and a process call is a statement.
+
 == Definition of terms
 
 Assignment-compatible ::
@@ -1146,6 +1484,12 @@ repeat = '*' integer
 * [[[Dannenberg97]]] Roger B. Dannenberg, “The Implementation of Nyquist, a Sound Synthesis Language,” Computer Music Journal 21(3), 1997.
 
 * [[[Taube04]]] Heinrich Taube, Notes from the Metalevel: An Introduction to Computer Composition, Swets & Zeitlinger, 2004.
+
+* [[[Xenakis92]]] Iannis Xenakis, Formalized Music: Thought and Mathematics in Composition, revised edition, Pendragon Press, 1992.
+
+* [[[Roads96]]] Curtis Roads, The Computer Music Tutorial, MIT Press, 1996.
+
+* [[[Toussaint05]]] Godfried Toussaint, “The Euclidean algorithm generates traditional musical rhythms,” Proceedings of BRIDGES: Mathematical Connections in Art, Music, and Science, 2005, pp. 47–56.
 
 * [[[Alda]]] Dave Yarwood, Alda: A music programming language for musicians, 2015, https://alda.io.
 
