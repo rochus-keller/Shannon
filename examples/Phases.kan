@@ -1,0 +1,44 @@
+MODULE Phases;
+(* Interpretation of Steve Reich's Phases piano piece, as seen in Common Music (reich.sal) *)
+
+VAR cue: SIGNAL; bar: SIGNAL OF INTEGER; piano, vibes: VOICE;
+
+PROCESS Pattern;
+BEGIN
+  LOOP PLAY({o5 e16 f# b >c# d <f# e >c# b <f# d >c#}) END
+END Pattern;
+
+PROCESS Conductor;
+VAR i: INTEGER;
+BEGIN
+  FOR i := 1 TO 8 DO WAIT(1n); EMIT(bar, i) END;
+  EMIT(cue)
+END Conductor;
+
+PROCESS Player(p: INTEGER);
+VAR n: INTEGER;
+BEGIN
+  LOOP
+    AWAIT(bar, n);
+    IF n MOD 2 = 0 THEN NOTE(p, 2n, 60) ELSE NOTE(p + 7, 2n, 60) END
+  END
+END Player;
+
+BEGIN
+  TEMPO(140);
+  piano := HIRE("Acoustic Grand Piano"); vibes := HIRE("Vibraphone");
+  PAR
+    WITH part = piano DO Pattern END
+  | WITH part = vibes, stretch = 1.02, loud = -10 DO Pattern END
+  UNTIL 12 * 1n
+  END;
+  WAIT(2n);
+  WITH gate = 0.5 DO PLAY({o4 c8 d e f g a b >c}) END;
+  WITH gate = 1.5 DO PLAY({o4 c8 d e f g a b >c}) END;
+  PAR
+    Conductor
+  | WITH part = vibes DO Player(48) END
+  | WITH part = piano, loud = -20 DO Player(60) END
+  UNTIL cue
+  END
+END Phases.

@@ -1,0 +1,85 @@
+MODULE Preludes;
+(* A piano passage in the manner of Matsumoto's Preludes, Book 2 No. 2:
+   right hand from three cycles of coprime length (degree 5, rhythm 7, velocity 3),
+   a Euclidean left hand, slow mutation of the degree cycle, a pedal process,
+   and a dynamic curve shared by both hands. *)
+
+IMPORT Pat;
+
+VAR
+  scale: ARRAY OF INTEGER;    (* D mixolydian *)
+  degrees: ARRAY OF INTEGER;  (* mutated while playing *)
+  swell: INTEGER;             (* velocity offset written by Dynamics *)
+
+PROCESS RightHand;
+VAR degree, rhythm, vel: PROCEDURE(): INTEGER; d: INTEGER;
+BEGIN
+  degree := Pat.Cycle(degrees);
+  rhythm := Pat.Cycle([8n, 8n, 4n, 8n, 8n., 16n, 8n]);
+  vel := Pat.Cycle([90, 60, 70]);
+  LOOP
+    d := rhythm();
+    NOTE(Pat.Degree(scale, degree()), d, vel() + swell);
+    WAIT(d)
+  END
+END RightHand;
+
+PROCESS LeftHand;
+VAR mask: ARRAY OF INTEGER; i: INTEGER;
+BEGIN
+  mask := Pat.Euclid(3, 8);
+  i := 0;
+  LOOP
+    IF mask[i MOD 8] = 1 THEN
+      NOTE(Pat.Degree(scale, Pat.Choose([0, 4]) - 14), 4n, 50 + swell)
+    END;
+    WAIT(8n); INC(i)
+  END
+END LeftHand;
+
+PROCESS Mutate;
+(* every four bars: rotate the degree cycle, sometimes shift one degree *)
+BEGIN
+  LOOP
+    WAIT(4 * 1n);
+    Pat.Rotate(degrees, 1);
+    IF RAND(3) = 0 THEN
+      degrees[RAND(LEN(degrees))] := RAND(7)
+    END
+  END
+END Mutate;
+
+PROCESS Dynamics;
+(* a slow arch of 16 bars, sampled per beat *)
+VAR i: INTEGER;
+BEGIN
+  LOOP
+    FOR i := 0 TO 63 DO
+      swell := Pat.Arch(i, 64, 25) - 10; WAIT(4n)
+    END
+  END
+END Dynamics;
+
+PROCESS Pedal;
+BEGIN
+  LOOP
+    PEDAL(TRUE); WAIT(1n - 16n); PEDAL(FALSE); WAIT(16n)
+  END
+END Pedal;
+
+BEGIN
+  TEMPO(120);
+  scale := Pitches({ o4 d e f# g a b >c });
+  degrees := [0, 2, 4, 1, 3];
+  swell := 0;
+  WITH part = HIRE("Acoustic Grand Piano") DO
+    PAR
+    | RightHand
+    | WITH loud = -15 DO LeftHand END
+    | Mutate
+    | Dynamics
+    | Pedal
+    UNTIL 32 * 1n
+    END
+  END
+END Preludes.

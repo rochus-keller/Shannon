@@ -14,7 +14,7 @@
 = The Kanon Algorithmic Composition Language
 :author: Rochus Keller
 :email: me@rochus-keller.ch
-:revdate: 2026-09-28
+:revdate: 2026-10-18
 :revremark: work in progress
 :sectnums:
 :toc: left
@@ -994,6 +994,14 @@ A project module with the same name shadows a library module.
 == The standard library
 
 The standard library consists of Kanon modules.
+`Pat` provides patterns, streams, distributions, scales and rhythm generators;
+`Phr` transforms phrases;
+`GM` exports General MIDI program constants.
+The modules are specified here but are not built into the compiler.
+They require no language feature unavailable to user programs.
+
+Library procedure and process names are declared identifiers and are case-sensitive.
+A project can shadow a library module by supplying a module of the same name.
 
 [[pat]]
 === Pat
@@ -1328,6 +1336,155 @@ end Voice
 ....
 
 The `Voice` process can be used as a `PAR` branch, because a branch is a statement sequence and a process call is a statement.
+
+[[phr]]
+=== Phr
+
+`Phr` transforms phrases in Kanon over `NOTES` and `MKPHRASE`.
+Every transformation returns a new phrase; the phrase length is preserved unless noted.
+An onset group is a note or chord and is the unit counted by `Rotate`, `Fragment`, `Count` and `Accent`.
+
+[cols="2,3"]
+|===
+|Declaration |Meaning
+
+|`Tone(t, p, d, v: INTEGER): TONE` 
+|constructs a `TONE`
+
+|`Map(ph: PHRASE; f: PROCEDURE(x: TONE): TONE): PHRASE`
+|applies `f` to a new copy of each tone; keeps the phrase length
+
+|`Filter(ph: PHRASE; f: PROCEDURE(x: TONE): BOOLEAN): PHRASE`
+|keeps tones for which `f` is true; keeps the phrase length
+
+|`Sustain(ph: PHRASE; factor: REAL): PHRASE`
+|scales durations to at least one tick; keeps onsets and phrase length
+
+|`Shift(ph: PHRASE; dt: INTEGER): PHRASE`
+|shifts onsets and phrase length by nonnegative `dt`
+
+|`Select(ph: PHRASE; from, to: INTEGER): PHRASE`
+|selects onsets in `[from, to)`, shifts them to zero and sets the phrase length to `to - from`
+
+|`Quantize(ph: PHRASE; grid: INTEGER): PHRASE`
+|quantizes onsets, durations and phrase length to `grid` ticks
+
+|`Onsets(ph: PHRASE): ARRAY OF INTEGER` `Durations(ph: PHRASE): ARRAY OF INTEGER` `Velocities(ph: PHRASE): ARRAY OF INTEGER` 
+|components of `NOTES(ph)`, parallel to `PITCHES(ph)`
+
+|`Make(p, d, v: ARRAY OF INTEGER): PHRASE` 
+|sequential phrase; negative durations are rests and take no pitch; `p` and `v` cycle, and `v` may be `NIL`
+
+|`Chord(p: ARRAY OF INTEGER; d: INTEGER): PHRASE` 
+|chord of duration `d`
+
+|`Rest(d: INTEGER): PHRASE` 
+|silent phrase of length `d`
+
+|`Count(ph: PHRASE): INTEGER` 
+|number of onset groups
+
+|`Transpose(ph: PHRASE; k: INTEGER): PHRASE` 
+|adds `k` to pitches
+
+|`Invert(ph: PHRASE): PHRASE` 
+|mirrors pitches around the first pitch
+
+|`Retro(ph: PHRASE): PHRASE` 
+|reverses time, including rests
+
+|`Augment(ph: PHRASE; k: INTEGER): PHRASE` `Diminish(ph: PHRASE; k: INTEGER): PHRASE` 
+|multiplies or divides onsets, durations and length by `k`
+
+|`Rotate(ph: PHRASE; n: INTEGER): PHRASE` 
+|makes onset group `n` first while retaining the length
+
+|`Fragment(ph: PHRASE; from, n: INTEGER): PHRASE` 
+|moves onset groups `from` through `from + n - 1` to time zero
+
+|`FitToSpan(ph: PHRASE; span: INTEGER): PHRASE` 
+|cuts or pads to `span` ticks
+
+|`Arpeggiate(ph: PHRASE; step: INTEGER): PHRASE` 
+|delays successive notes of a chord by `step` ticks so they end together
+
+|`Chordize(ph: PHRASE): PHRASE` 
+|makes notes start together and last to the end of the phrase
+
+|`Accent(ph: PHRASE; mask: ARRAY OF INTEGER; delta: INTEGER): PHRASE` 
+|adds `delta` to velocities of onset groups selected by a repeating mask; unset velocity counts as 80
+
+|`Snap(ph: PHRASE; scale: ARRAY OF INTEGER): PHRASE` `Ambitus(ph: PHRASE; lo, hi: INTEGER): PHRASE` 
+|applies `Pat.Snap` or `Pat.Ambitus` to each pitch
+
+|`Variant(ph: PHRASE; kind: STRING): PHRASE` 
+|keeps rhythm and rearranges pitches using `p`, `r`, `i`, `ri`, `a`, `d`, `ad`, `da`, `ro`, or `?`
+|===
+
+`Variant` applies pitch operations named after the pitch-variant operations of Opusmodus.
+`?` selects one of the listed operations at random.
+
+A user-defined phrase transformation has the same shape:
+
+.Examples: A phrase transformation
+....
+procedure Legato*(ph: PHRASE): PHRASE
+  var a: ARRAY OF TONE
+  var i: INTEGER
+begin
+  a := notes(ph)
+  for i := 0 to len(a) - 2 do
+    a[i].d := max(a[i].d, a[i + 1].t - a[i].t)
+  end
+  return mkphrase(a, length(ph))
+end Legato
+....
+
+[[gm]]
+=== GM
+
+`GM` exports 128 integer constants for the General MIDI program names, numbered 1 through 128.
+For example, `GM.Marimba` is 13 and `GM.Violin` is 41.
+
+[cols="1,2,1,2"]
+|===
+|Programs |Family |Examples |Values
+
+|1–8 
+|Piano |`AcousticGrandPiano`, `ElectricPiano1` |1, 5
+
+|9–16 
+|Chromatic percussion |`Glockenspiel`, `Vibraphone`, `Marimba` |10, 12, 13
+
+|17–24
+|Organ |`DrawbarOrgan`, `ChurchOrgan` |17, 20
+
+|25–40
+|Guitar and bass |`AcousticGuitarNylon`, `AcousticBass` |25, 33
+
+|41–56
+|Strings and ensemble |`Violin`, `Cello`, `StringEnsemble1` |41, 43, 49
+
+|57–72 
+|Brass and reed |`Trumpet`, `AltoSax`, `Clarinet` |57, 66, 72
+
+|73–80 
+|Pipe |`Piccolo`, `Flute` |73, 74
+
+|81–96 
+|Synth lead and pad |`Lead1Square`, `Pad1NewAge` |81, 89
+
+|97–104 
+|Synth effects |`FX1Rain`, `FX8SciFi` |97, 104
+
+|105–120 
+|Ethnic and percussion |`Sitar`, `TaikoDrum` |105, 117
+
+|121–128 
+|Sound effects |`GuitarFretNoise`, `Gunshot` |121, 128
+|===
+
+Each constant's exported name is the General MIDI program name in PascalCase without spaces.
 
 == Definition of terms
 

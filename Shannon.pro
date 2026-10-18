@@ -19,6 +19,9 @@ SOURCES += \
     ShnSequencer.cpp \
     ShnEventQueue.cpp \
     ShnProject.cpp \
+    ShnSynth.cpp \
+    ShnSound.cpp \
+    ShnRenderer.cpp \
     KanToken.cpp \
     KanTokenType.cpp \
     KanLexer.cpp \
@@ -28,10 +31,10 @@ SOURCES += \
     KanPhraseTokenType.cpp \
     KanLjbcGen.cpp \
     thirdparty/RtMidi.cpp \
-    ../LjTools/Engine2.cpp \
+    ../LjTools/Engine3.cpp \
     ../LjTools/LuaJitHelper.cpp \
-    ../LjTools/LuaJitComposer.cpp \
-    ../LjTools/LuaJitBytecode.cpp
+    ../LjTools/LuaJitComposer2.cpp \
+    ../LjTools/LuaJitBytecode2.cpp
 
 HEADERS += \
     ShnEvent.h \
@@ -42,6 +45,9 @@ HEADERS += \
     ShnSequencer.h \
     ShnEventQueue.h \
     ShnProject.h \
+    ShnSynth.h \
+    ShnSound.h \
+    ShnRenderer.h \
     KanRowCol.h \
     KanValidator2.h \
     KanLjbcGen.h \
@@ -51,7 +57,7 @@ HEADERS += \
     KanTokenType.h \
     KanPhraseTokenType.h \
     KanToken.h \
-    ../LjTools/Engine2.h \
+    ../LjTools/Engine3.h \
     ../LjTools/LuaJitHelper.h \
 
 RESOURCES += Shannon.qrc

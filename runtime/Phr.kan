@@ -1,0 +1,340 @@
+(*
+* Copyright 2026 Rochus Keller <mailto:me@rochus-keller.ch>
+*
+* This file is part of the Shannon algorithmic composition environment.
+*
+* The following is the license that applies to this copy of the
+* application. For a license to use the application under conditions
+* other than those described here, please email to me@rochus-keller.ch.
+*
+* GNU General Public License Usage
+* This file may be used under the terms of the GNU General Public
+* License (GPL) versions 2.0 or 3.0 as published by the Free Software
+* Foundation and appearing in the file LICENSE.GPL included in
+* the packaging of this file. Please review the following information
+* to ensure GNU General Public Licensing requirements will be met:
+* http://www.fsf.org/licensing/licenses/info/gplv2.html and
+* http://www.gnu.org/copyleft/gpl.html.
+*)
+
+MODULE Phr;
+(* phrase transformations over NOTES and MKPHRASE; every procedure returns a new phrase *)
+IMPORT Pat;
+
+PROCEDURE Tone*(t, p, d, v: INTEGER): TONE;
+VAR x: TONE;
+BEGIN NEW(x); x.t := t; x.p := p; x.d := d; x.v := v RETURN x END Tone;
+
+PROCEDURE Onsets*(ph: PHRASE): ARRAY OF INTEGER;
+VAR a: ARRAY OF TONE; r: ARRAY OF INTEGER; i: INTEGER;
+BEGIN
+  a := NOTES(ph); NEW(r, LEN(a));
+  FOR i := 0 TO LEN(a) - 1 DO r[i] := a[i].t END
+RETURN r END Onsets;
+
+PROCEDURE Durations*(ph: PHRASE): ARRAY OF INTEGER;
+VAR a: ARRAY OF TONE; r: ARRAY OF INTEGER; i: INTEGER;
+BEGIN
+  a := NOTES(ph); NEW(r, LEN(a));
+  FOR i := 0 TO LEN(a) - 1 DO r[i] := a[i].d END
+RETURN r END Durations;
+
+PROCEDURE Velocities*(ph: PHRASE): ARRAY OF INTEGER;
+VAR a: ARRAY OF TONE; r: ARRAY OF INTEGER; i: INTEGER;
+BEGIN
+  a := NOTES(ph); NEW(r, LEN(a));
+  FOR i := 0 TO LEN(a) - 1 DO r[i] := a[i].v END
+RETURN r END Velocities;
+
+(* sequential phrase from parallel arrays: a negative duration is a rest and takes no pitch;
+   p and v are cycled when shorter than d, v may be NIL *)
+PROCEDURE Make*(p, d, v: ARRAY OF INTEGER): PHRASE;
+VAR a: ARRAY OF TONE; i, n, k, t, vel: INTEGER;
+BEGIN
+  n := 0;
+  FOR i := 0 TO LEN(d) - 1 DO IF d[i] > 0 THEN INC(n) END END;
+  NEW(a, n); k := 0; t := 0;
+  FOR i := 0 TO LEN(d) - 1 DO
+    IF d[i] > 0 THEN
+      IF v = NIL THEN vel := -1 ELSE vel := v[k MOD LEN(v)] END;
+      a[k] := Tone(t, p[k MOD LEN(p)], d[i], vel); INC(k);
+      t := t + d[i]
+    ELSE t := t - d[i]
+    END
+  END
+RETURN MKPHRASE(a, t) END Make;
+
+PROCEDURE Chord*(p: ARRAY OF INTEGER; d: INTEGER): PHRASE;
+VAR a: ARRAY OF TONE; i: INTEGER;
+BEGIN
+  NEW(a, LEN(p));
+  FOR i := 0 TO LEN(p) - 1 DO a[i] := Tone(0, p[i], d, -1) END
+RETURN MKPHRASE(a, d) END Chord;
+
+PROCEDURE Rest*(d: INTEGER): PHRASE;
+VAR a: ARRAY OF TONE;
+BEGIN NEW(a, 0) RETURN MKPHRASE(a, d) END Rest;
+
+(* index of the first note of each onset group; a chord is one group *)
+PROCEDURE Groups(a: ARRAY OF TONE): ARRAY OF INTEGER;
+VAR g: ARRAY OF INTEGER; i, n: INTEGER;
+BEGIN
+  n := 0;
+  FOR i := 0 TO LEN(a) - 1 DO IF (i = 0) OR (a[i].t # a[MAX(i - 1, 0)].t) THEN INC(n) END END;
+  NEW(g, n); n := 0;
+  FOR i := 0 TO LEN(a) - 1 DO
+    IF (i = 0) OR (a[i].t # a[MAX(i - 1, 0)].t) THEN g[n] := i; INC(n) END
+  END
+RETURN g END Groups;
+
+PROCEDURE Count*(ph: PHRASE): INTEGER;
+RETURN LEN(Groups(NOTES(ph))) END Count;
+
+PROCEDURE SetPitches(ph: PHRASE; p: ARRAY OF INTEGER): PHRASE;
+VAR a: ARRAY OF TONE; i: INTEGER;
+BEGIN
+  a := NOTES(ph);
+  FOR i := 0 TO LEN(a) - 1 DO a[i].p := p[i] END
+RETURN MKPHRASE(a, LENGTH(ph)) END SetPitches;
+
+PROCEDURE Transpose*(ph: PHRASE; k: INTEGER): PHRASE;
+VAR a: ARRAY OF TONE; i: INTEGER;
+BEGIN
+  a := NOTES(ph);
+  FOR i := 0 TO LEN(a) - 1 DO a[i].p := a[i].p + k END
+RETURN MKPHRASE(a, LENGTH(ph)) END Transpose;
+
+(* mirror around the first pitch *)
+PROCEDURE Invert*(ph: PHRASE): PHRASE;
+VAR a: ARRAY OF TONE; i, c: INTEGER;
+BEGIN
+  a := NOTES(ph);
+  IF LEN(a) > 0 THEN c := a[0].p END;
+  FOR i := 0 TO LEN(a) - 1 DO a[i].p := 2 * c - a[i].p END
+RETURN MKPHRASE(a, LENGTH(ph)) END Invert;
+
+(* time reversal, rests included *)
+PROCEDURE Retro*(ph: PHRASE): PHRASE;
+VAR a: ARRAY OF TONE; i: INTEGER;
+BEGIN
+  a := NOTES(ph);
+  FOR i := 0 TO LEN(a) - 1 DO a[i].t := LENGTH(ph) - a[i].t - a[i].d END
+RETURN MKPHRASE(a, LENGTH(ph)) END Retro;
+
+PROCEDURE Augment*(ph: PHRASE; k: INTEGER): PHRASE;
+VAR a: ARRAY OF TONE; i: INTEGER;
+BEGIN
+  a := NOTES(ph);
+  FOR i := 0 TO LEN(a) - 1 DO a[i].t := a[i].t * k; a[i].d := a[i].d * k END
+RETURN MKPHRASE(a, LENGTH(ph) * k) END Augment;
+
+PROCEDURE Diminish*(ph: PHRASE; k: INTEGER): PHRASE;
+VAR a: ARRAY OF TONE; i: INTEGER;
+BEGIN
+  a := NOTES(ph);
+  FOR i := 0 TO LEN(a) - 1 DO a[i].t := a[i].t DIV k; a[i].d := MAX(1, a[i].d DIV k) END
+RETURN MKPHRASE(a, LENGTH(ph) DIV k) END Diminish;
+
+(* the n-th onset group becomes the first; the length stays *)
+PROCEDURE Rotate*(ph: PHRASE; n: INTEGER): PHRASE;
+VAR a: ARRAY OF TONE; g: ARRAY OF INTEGER; i, t0, len: INTEGER;
+BEGIN
+  a := NOTES(ph); g := Groups(a); len := LENGTH(ph);
+  IF LEN(g) > 0 THEN
+    t0 := a[g[n MOD LEN(g)]].t;
+    FOR i := 0 TO LEN(a) - 1 DO
+      a[i].t := a[i].t - t0;
+      IF a[i].t < 0 THEN a[i].t := a[i].t + len END
+    END
+  END
+RETURN MKPHRASE(a, len) END Rotate;
+
+(* onset groups from .. from + n - 1, moved to time 0 *)
+PROCEDURE Fragment*(ph: PHRASE; from, n: INTEGER): PHRASE;
+VAR a, b: ARRAY OF TONE; g: ARRAY OF INTEGER; i, k, lo, hi, t0, t1: INTEGER;
+BEGIN
+  a := NOTES(ph); g := Groups(a);
+  from := MAX(0, MIN(from, LEN(g))); n := MAX(0, MIN(n, LEN(g) - from));
+  IF from < LEN(g) THEN lo := g[from]; t0 := a[lo].t ELSE lo := LEN(a); t0 := LENGTH(ph) END;
+  IF from + n < LEN(g) THEN hi := g[from + n]; t1 := a[hi].t ELSE hi := LEN(a); t1 := LENGTH(ph) END;
+  NEW(b, hi - lo); k := 0;
+  FOR i := lo TO hi - 1 DO b[k] := a[i]; b[k].t := a[i].t - t0; INC(k) END
+RETURN MKPHRASE(b, t1 - t0) END Fragment;
+
+(* cut or pad to span ticks *)
+PROCEDURE FitToSpan*(ph: PHRASE; span: INTEGER): PHRASE;
+VAR a, b: ARRAY OF TONE; i, n: INTEGER;
+BEGIN
+  a := NOTES(ph); n := 0;
+  FOR i := 0 TO LEN(a) - 1 DO IF a[i].t < span THEN INC(n) END END;
+  NEW(b, n); n := 0;
+  FOR i := 0 TO LEN(a) - 1 DO
+    IF a[i].t < span THEN b[n] := a[i]; b[n].d := MIN(a[i].d, span - a[i].t); INC(n) END
+  END
+RETURN MKPHRASE(b, span) END FitToSpan;
+
+(* the k-th note of a group starts k * step ticks later; all end together *)
+PROCEDURE Arpeggiate*(ph: PHRASE; step: INTEGER): PHRASE;
+VAR a: ARRAY OF TONE; i, k, t0: INTEGER;
+BEGIN
+  a := NOTES(ph); k := 0; t0 := 0;
+  FOR i := 0 TO LEN(a) - 1 DO
+    IF (i > 0) & (a[i].t = t0) THEN
+      a[i].t := a[i].t + k * step; a[i].d := MAX(1, a[i].d - k * step); INC(k)
+    ELSE t0 := a[i].t; k := 1
+    END
+  END
+RETURN MKPHRASE(a, LENGTH(ph)) END Arpeggiate;
+
+(* the notes of each onset group sound as one chord of the group's first duration *)
+PROCEDURE Chordize*(ph: PHRASE): PHRASE;
+VAR a: ARRAY OF TONE; i, d: INTEGER;
+BEGIN
+  a := NOTES(ph);
+  IF LEN(a) > 0 THEN d := LENGTH(ph) - a[0].t END;
+  FOR i := 0 TO LEN(a) - 1 DO a[i].t := a[0].t; a[i].d := d END
+RETURN MKPHRASE(a, LENGTH(ph)) END Chordize;
+
+(* add delta to the velocity of onset group i if mask[i MOD LEN(mask)] = 1; unset velocity counts as 80 *)
+PROCEDURE Accent*(ph: PHRASE; mask: ARRAY OF INTEGER; delta: INTEGER): PHRASE;
+VAR a: ARRAY OF TONE; i, k, v: INTEGER;
+BEGIN
+  a := NOTES(ph); k := -1;
+  FOR i := 0 TO LEN(a) - 1 DO
+    IF (i = 0) OR (a[i].t # a[MAX(i - 1, 0)].t) THEN INC(k) END;
+    IF mask[k MOD LEN(mask)] = 1 THEN
+      v := a[i].v; IF v < 0 THEN v := 80 END;
+      a[i].v := MAX(1, MIN(127, v + delta))
+    END
+  END
+RETURN MKPHRASE(a, LENGTH(ph)) END Accent;
+
+PROCEDURE Snap*(ph: PHRASE; scale: ARRAY OF INTEGER): PHRASE;
+VAR a: ARRAY OF TONE; i: INTEGER;
+BEGIN
+  a := NOTES(ph);
+  FOR i := 0 TO LEN(a) - 1 DO a[i].p := Pat.Snap(scale, a[i].p) END
+RETURN MKPHRASE(a, LENGTH(ph)) END Snap;
+
+PROCEDURE Ambitus*(ph: PHRASE; lo, hi: INTEGER): PHRASE;
+VAR a: ARRAY OF TONE; i: INTEGER;
+BEGIN
+  a := NOTES(ph);
+  FOR i := 0 TO LEN(a) - 1 DO a[i].p := Pat.Ambitus(a[i].p, lo, hi) END
+RETURN MKPHRASE(a, LENGTH(ph)) END Ambitus;
+
+PROCEDURE Reverse(p: ARRAY OF INTEGER): ARRAY OF INTEGER;
+VAR r: ARRAY OF INTEGER; i: INTEGER;
+BEGIN
+  NEW(r, LEN(p));
+  FOR i := 0 TO LEN(p) - 1 DO r[i] := p[LEN(p) - 1 - i] END
+RETURN r END Reverse;
+
+(* up to the top, then down: even ranks ascending, odd ranks descending *)
+PROCEDURE ArchOrder(p: ARRAY OF INTEGER): ARRAY OF INTEGER;
+VAR s, r: ARRAY OF INTEGER; i, lo, hi: INTEGER;
+BEGIN
+  s := Pat.Sort(p); NEW(r, LEN(s)); lo := 0; hi := LEN(s) - 1;
+  FOR i := 0 TO LEN(s) - 1 DO
+    IF ODD(i) THEN r[hi] := s[i]; DEC(hi) ELSE r[lo] := s[i]; INC(lo) END
+  END
+RETURN r END ArchOrder;
+
+(* rhythm kept, pitches rearranged; kind is one of p r i ri a d ad da ro ? (Opusmodus pitch-variant) *)
+PROCEDURE Variant*(ph: PHRASE; kind: STRING): PHRASE;
+VAR p, q: ARRAY OF INTEGER; i, j, x, c: INTEGER; kinds: ARRAY OF STRING;
+BEGIN
+  IF kind = "?" THEN
+    kinds := ["p", "r", "i", "ri", "a", "d", "ad", "da", "ro"];
+    kind := kinds[RAND(LEN(kinds))]
+  END;
+  p := PITCHES(ph);
+  IF (kind = "i") OR (kind = "ri") THEN
+    q := Pat.Copy(p);
+    IF LEN(q) > 0 THEN c := q[0] END;
+    FOR i := 0 TO LEN(q) - 1 DO q[i] := 2 * c - q[i] END;
+    IF kind = "ri" THEN q := Reverse(q) END
+  ELSIF kind = "r" THEN q := Reverse(p)
+  ELSIF kind = "a" THEN q := Pat.Sort(p)
+  ELSIF kind = "d" THEN q := Reverse(Pat.Sort(p))
+  ELSIF kind = "ad" THEN q := ArchOrder(p)
+  ELSIF kind = "da" THEN
+    q := Reverse(Pat.Sort(p)); p := Pat.Copy(q); j := 0; x := LEN(q) - 1;
+    FOR i := 0 TO LEN(q) - 1 DO
+      IF ODD(i) THEN p[x] := q[i]; DEC(x) ELSE p[j] := q[i]; INC(j) END
+    END;
+    q := p
+  ELSIF kind = "ro" THEN
+    q := Pat.Copy(p);
+    FOR i := LEN(q) - 1 TO 1 BY -1 DO j := RAND(i + 1); x := q[i]; q[i] := q[j]; q[j] := x END
+  ELSE
+    ASSERT(kind = "p");
+    q := p
+  END
+RETURN SetPitches(ph, q) END Variant;
+
+PROCEDURE Map*(ph: PHRASE; f: PROCEDURE(x: TONE): TONE): PHRASE;
+(* f receives a new tone, so it cannot mutate the NOTES array *)
+VAR a, b: ARRAY OF TONE; i: INTEGER;
+BEGIN
+  a := NOTES(ph); NEW(b, LEN(a));
+  FOR i := 0 TO LEN(a) - 1 DO b[i] := f(Tone(a[i].t, a[i].p, a[i].d, a[i].v)) END
+RETURN MKPHRASE(b, LENGTH(ph)) END Map;
+
+PROCEDURE Filter*(ph: PHRASE; f: PROCEDURE(x: TONE): BOOLEAN): PHRASE;
+VAR a, b, c: ARRAY OF TONE; i, n: INTEGER; t: TONE;
+BEGIN
+  a := NOTES(ph); NEW(b, LEN(a)); n := 0;
+  FOR i := 0 TO LEN(a) - 1 DO
+    t := Tone(a[i].t, a[i].p, a[i].d, a[i].v);
+    IF f(t) THEN b[n] := t; INC(n) END
+  END;
+  NEW(c, n);
+  FOR i := 0 TO n - 1 DO c[i] := b[i] END
+RETURN MKPHRASE(c, LENGTH(ph)) END Filter;
+
+PROCEDURE Sustain*(ph: PHRASE; factor: REAL): PHRASE;
+VAR a, b: ARRAY OF TONE; i: INTEGER;
+BEGIN
+  a := NOTES(ph); NEW(b, LEN(a));
+  FOR i := 0 TO LEN(a) - 1 DO b[i] := Tone(a[i].t, a[i].p, MAX(1, ROUND(FLT(a[i].d) * factor)), a[i].v) END
+RETURN MKPHRASE(b, LENGTH(ph)) END Sustain;
+
+PROCEDURE Shift*(ph: PHRASE; dt: INTEGER): PHRASE;
+VAR a, b: ARRAY OF TONE; i: INTEGER;
+BEGIN
+  ASSERT(dt >= 0);
+  a := NOTES(ph); NEW(b, LEN(a));
+  FOR i := 0 TO LEN(a) - 1 DO b[i] := Tone(a[i].t + dt, a[i].p, a[i].d, a[i].v) END
+RETURN MKPHRASE(b, LENGTH(ph) + dt) END Shift;
+
+PROCEDURE Select*(ph: PHRASE; from, finish: INTEGER): PHRASE;
+VAR a, b: ARRAY OF TONE; i, n: INTEGER;
+BEGIN
+  ASSERT(finish >= from);
+  a := NOTES(ph); n := 0;
+  FOR i := 0 TO LEN(a) - 1 DO IF (a[i].t >= from) & (a[i].t < finish) THEN INC(n) END END;
+  NEW(b, n); n := 0;
+  FOR i := 0 TO LEN(a) - 1 DO
+    IF (a[i].t >= from) & (a[i].t < finish) THEN
+      b[n] := Tone(a[i].t - from, a[i].p, a[i].d, a[i].v); INC(n)
+    END
+  END
+RETURN MKPHRASE(b, finish - from) END Select;
+
+PROCEDURE Quantize*(ph: PHRASE; grid: INTEGER): PHRASE;
+VAR a, b: ARRAY OF TONE; i, t, d: INTEGER;
+BEGIN
+  ASSERT(grid > 0);
+  a := NOTES(ph); NEW(b, LEN(a));
+  FOR i := 0 TO LEN(a) - 1 DO
+    t := Pat.Quantize(a[i].t, grid);
+    d := MAX(grid, Pat.Quantize(a[i].d, grid));
+    b[i] := Tone(t, a[i].p, d, a[i].v)
+  END
+RETURN MKPHRASE(b, Pat.Quantize(LENGTH(ph), grid)) END Quantize;
+
+END Phr.
+
+
+

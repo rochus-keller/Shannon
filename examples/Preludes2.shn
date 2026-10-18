@@ -1,0 +1,9 @@
+seed: 1
+modules: "Preludes2.kan"
+fonts: "/home/me/Downloads/Chateau Grand Lite-v1.0.sf2"
+room: 0.5  damp: 0.5  wet: 0.3  width: 1.0  exportGain: 0.0
+lookahead: 250
+
+voice "Acoustic Grand Piano"
+  font: "Chateau Grand Lite-v1.0.sf2" sound: "Chateau Grand"
+end

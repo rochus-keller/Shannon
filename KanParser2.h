@@ -1,6 +1,6 @@
 #ifndef KAN_PARSER2_H
 #define KAN_PARSER2_H
- 
+
 /*
 *  Copyright (C) 2025 Rochus Keller (me@rochus-keller.ch)
 *

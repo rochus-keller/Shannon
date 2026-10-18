@@ -12,7 +12,7 @@
 *  requirements will be met: https://www.gnu.org/licenses/lgpl.html and
 *  http://www.gnu.org/licenses/old-licenses/lgpl-2.1.html.
 */
- 
+
 #include "KanParser2.h"
 #include "KanLexer.h"
 using namespace Kan;

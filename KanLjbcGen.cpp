@@ -20,7 +20,8 @@
 // adopted from Luon
 
 #include "KanLjbcGen.h"
-#include <LjTools/LuaJitComposer.h>
+#include <LjTools/LuaJitHelper.h>
+#include <LjTools/LuaJitComposer2.h>
 #include <QIODevice>
 #include <QFileInfo>
 #include <QtDebug>
@@ -28,7 +29,12 @@ using namespace Kan;
 
 static const char s_sKey = 0;
 
-static inline quint32 line(const RowCol& pos) { return pos.packed(); }
+static inline quint32 line(const RowCol& pos)
+{
+    if( pos.d_row == 0 )
+        return 0;
+    return Lua::JitRowCol::packRowCol(pos.d_row, pos.d_col == 0 ? 1 : pos.d_col);
+}
 
 class LjbcGen::Imp
 {
@@ -103,9 +109,11 @@ public:
         return t;
     }
 
+    int cfs() const { return bc.getCallFrameSize(); }
+
     void emitJMP( qint16 offset, const RowCol& pos )
     {
-        bc.JMP(ctx.back().pool.d_frameSize, offset, line(pos) );
+        bc.JMP(Lua::JitComposer::currentHighWater(ctx.back().pool), offset, line(pos) );
     }
 
     int resolveUv(int lvl, const void* key, const QByteArray& name)
@@ -152,11 +160,11 @@ public:
         fetch(dst, &s_sKey, "S", pos);
     }
 
-    int callSize(int nargs, int nret) const { return qMax(1 + nargs, nret); }
+    int callSize(int nargs, int nret) const { return qMax(cfs() + nargs, nret); }
 
     int rtFunc(const char* name, int nargs, const RowCol& pos, int nret = 1)
     {
-        const int base = ctx.back().buySlots(callSize(nargs, nret), true); // Allocate the slots for the call
+        const int base = ctx.back().buySlots(callSize(nargs, nret), true);
         fetchS(base, pos);
         bc.TGET(base, base, QByteArray(name), line(pos));
         return base;
@@ -170,7 +178,7 @@ public:
         ctx.back().sellSlots(base, callSize(nargs, nret));
     }
 
-    int arg(int base, int i) const { return base + i; }
+    int arg(int base, int i) const { return base + cfs() + i; }
 
     static bool isLocal(Declaration* d)
     {
@@ -775,10 +783,10 @@ public:
                     emitOperand(a[1], r, rt);
                 if( id == Builtin::INC )
                 {
-                    if( r >= 0 ) bc.ADD(t, t, (quint8)r, line(pos)); else bc.ADD(t, t, QVariant(1), line(pos));
+                    if( r >= 0 ) bc.ADD(t, t, (quint8)r, line(pos)); else addConst(t, 1, pos);
                 }else
                 {
-                    if( r >= 0 ) bc.SUB(t, t, (quint8)r, line(pos)); else bc.SUB(t, t, QVariant(1), line(pos));
+                    if( r >= 0 ) bc.SUB(t, t, (quint8)r, line(pos)); else addConst(t, -1, pos);
                 }
                 if( rt )
                     ctx.back().sellSlots(r);
@@ -825,7 +833,7 @@ public:
             break;
         default:
             {
-                const bool fn = id <= Builtin::SECONDS;
+                const bool fn = id <= Builtin::SQRT;
                 emitRtArgs(Builtin::name[id], a, fn ? res : -1, pos, fn ? 1 : 0);
             }
         }
@@ -1010,6 +1018,14 @@ public:
         ctx.back().loops.back().exits << bc.getCurPc();
     }
 
+    void addConst(quint8 t, qint64 k, const RowCol& pos)
+    {
+        const int tmp = ctx.back().buySlots(1);
+        bc.KSET(tmp, k, line(pos));
+        bc.ADD(t, t, (quint8)tmp, line(pos));
+        ctx.back().sellSlots(tmp);
+    }
+
     void emitFor(Statement* s)
     {
         Statement* by = s->getNext();
@@ -1032,7 +1048,7 @@ public:
         const quint32 out = bc.getCurPc();
         statSeq(s->body);
         emitExpr(s->lhs, t);
-        bc.ADD(t, t, QVariant(step), line(s->pos));
+        addConst(t, step, s->pos);
         store(s->lhs, t);
         bc.patch(start);
         emitJMP(start - bc.getCurPc() - 2, s->pos);

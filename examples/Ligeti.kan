@@ -1,0 +1,123 @@
+MODULE Ligeti;
+(* Etude 5b: Ligeti's Desordre, a port of Tobias Kunze's model ligeti.cm (CCRMA 1999, Common Music 2
+   version by Kunze and Taube 2002), final stage lig5. 
+   Each hand is a foreground process, which plays the transcribed accent
+   melody with the transcribed rhythm of the whole piece, doubled at the lower octave and later by chords,
+   and a background process, which fills the eighths between the accents with an upward
+   random walk through the hand's mode that restarts at each accent. The right hand is on the white
+   keys, the left on the black keys; the left hand's cycles are one eighth longer, so the hands drift. *)
+IMPORT Pat;
+
+CONST fgVel = 88; bgVel = 63; chordVel = 64;   (* CM amplitudes .7, .5 and the default .5 *)
+      pulses = 1064;                          (* eighths played by each background process *)
+
+VAR white, black: ARRAY OF INTEGER;
+    whiteSteps, blackSteps, whiteRhythm, blackRhythm: ARRAY OF INTEGER;
+    whiteVoiceAt, whiteVoiceN, blackVoiceAt, blackVoiceN: ARRAY OF INTEGER;
+    fgTime, fgEighths, modeDeg: ARRAY OF INTEGER;   (* per hand, written by Foreground, read by Background *)
+
+PROCEDURE Lookup(at, n: ARRAY OF INTEGER; i: INTEGER): INTEGER;
+VAR k, v: INTEGER;
+BEGIN
+  v := n[0];
+  FOR k := 0 TO LEN(at) - 1 DO IF i >= at[k] THEN v := n[k] END END
+RETURN v END Lookup;
+
+PROCESS Foreground(h: INTEGER);
+VAR mode, steps, rhythm, voiceAt, voiceN: ARRAY OF INTEGER;
+    heap: PROCEDURE(): INTEGER;
+    first, shift, warp, i, deg, key, n, voi, k: INTEGER;
+BEGIN
+  IF h = 0 THEN
+    mode := white; steps := whiteSteps; rhythm := whiteRhythm;
+    voiceAt := whiteVoiceAt; voiceN := whiteVoiceN;
+    first := 41; shift := 1; warp := -1;                 (* b4 in the white mode, rising a step per cycle *)
+    heap := Pat.Heap([-1, -2, -3, -4, -5, -6])
+  ELSE
+    mode := black; steps := blackSteps; rhythm := blackRhythm;
+    voiceAt := blackVoiceAt; voiceN := blackVoiceN;
+    first := 26; shift := -2; warp := 33 * 7 + 7 + 7 + 8;  (* ds4 in the black mode, falling two steps per cycle *)
+    heap := Pat.Heap([-1, -2, -3, -4])
+  END;
+  FOR i := 0 TO LEN(rhythm) - 1 DO
+    deg := first + steps[i MOD LEN(steps)] + shift * (i DIV LEN(steps));
+    IF (warp >= 0) & (i >= warp) THEN deg := deg + 20 END;
+    key := Pat.Degree(mode, deg);
+    n := rhythm[i];
+    fgTime[h] := NOW(); fgEighths[h] := n; modeDeg[h] := deg;
+    NOTE(key, n * 8n, fgVel);
+    voi := Lookup(voiceAt, voiceN, i);
+    IF voi < 0 THEN
+      NOTE(key - 12, n * 8n, fgVel)
+    ELSE
+      FOR k := 1 TO voi DO NOTE(Pat.Degree(mode, deg + heap()), n * 8n, chordVel) END
+    END;
+    WAIT(n * 8n)
+  END
+END Foreground;
+
+PROCESS Background(h: INTEGER);
+VAR mode: ARRAY OF INTEGER; i, left, deg, step, key: INTEGER; used3: BOOLEAN;
+BEGIN
+  IF h = 0 THEN mode := white ELSE mode := black END;
+  left := 0;
+  FOR i := 1 TO pulses DO
+    IF left = 0 THEN
+      left := fgEighths[h]; deg := modeDeg[h] - LEN(mode); used3 := FALSE
+    ELSE
+      step := Pat.Weighted([1, 2, 3], [6, 2, 1]);
+      IF (step = 3) & used3 THEN step := Pat.Weighted([1, 2], [3, 1]) END;
+      IF step = 3 THEN used3 := TRUE END;
+      deg := deg + step
+    END;
+    DEC(left);
+    key := Pat.Degree(mode, deg);
+    IF (NOW() # fgTime[h]) & (key >= 0) & (key <= 127) THEN NOTE(key, 8n, bgVel) END;
+    WAIT(8n)
+  END
+END Background;
+
+BEGIN
+  TEMPO(304);                                        (* Kunze: eighth = (rhythm 'e 76 'w) = 0.0987 s *)
+  white := [0, 2, 4, 5, 7, 9, 11];
+  black := [1, 3, 6, 8, 10];
+  whiteSteps := [0, 0, 1, 0, 2, 1, -1,  -1, -1, 2, 1, 3, 2, -2,  2, 2, 4, 3, 5, 4, -1, 0, 3, 2, 6, 5];
+  blackSteps := [0, 0, 1, 0, 2, 2, 0,  1, 1, 2, 1, -2, -2, -1,
+                 1, 1, 2, 2, 0, -1, -4, -3, 0, -1, 3, 2, 1, -1, 0, -3, -2, -3, -5];
+  whiteRhythm := [
+    3, 5, 3, 5, 5, 3, 7,  3, 5, 3, 5, 5, 3, 7,  3, 5, 3, 5, 5, 3, 3, 4, 5, 3, 3, 5,
+    3, 5, 3, 4, 5, 3, 8,  3, 5, 3, 4, 5, 3, 8,  3, 5, 3, 4, 5, 3, 3, 5, 5, 3, 3, 4,
+    3, 5, 3, 5, 5, 3, 7,  3, 5, 3, 5, 5, 3, 7,  3, 5, 3, 5, 5, 3, 3, 4, 5, 3, 3, 5,
+    3, 5, 3, 4, 5, 2, 7,  2, 4, 2, 4, 4, 2, 5,  2, 3, 2, 3, 3, 1, 1, 3, 3, 1, 1, 3,
+    1, 2, 1, 2, 2, 1, 3,  1, 2, 1, 2, 2, 1, 3,  1, 2, 1, 2, 2, 1, 1, 2, 2, 1, 1, 2,
+    1, 2, 1, 2, 2, 1, 3,  1, 2, 1, 2, 2, 1, 3,  1, 2, 1, 2, 2, 1, 1, 2, 2, 1, 1, 2,
+    1, 2, 1, 2, 2, 1, 3,  1, 2, 1, 2, 2, 1, 2,  1, 2, 1, 2, 2, 1, 1, 2, 2, 1, 1, 2,
+    1, 2, 1, 2, 2, 1, 2,  1, 2, 1, 2, 2, 1, 2,  1, 2, 1, 2, 2, 1, 1, 2, 2, 1, 1, 2,
+    1, 2, 1, 2, 2, 1, 2,  1, 2, 1, 2, 1, 1, 2,  1, 2, 1, 2, 2, 1, 1, 1, 2, 1, 1, 1,
+    1, 2, 1, 1, 1, 1, 2,  1, 1, 1, 1, 1, 1, 2,  1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    3, 5, 3, 5, 5, 3, 8,  3, 5, 3, 5, 5, 3, 8,  3, 5, 3, 5, 5, 3, 3, 5, 5, 3, 3, 5,
+    3, 5, 3, 5, 5, 3, 8,  3, 5, 3, 5, 5, 3, 8,  3, 5, 3, 5, 5, 3, 3, 5, 5, 3, 3, 5,
+    3, 5, 3, 5, 5, 3, 8,  3, 5, 3, 5, 5, 3, 8,  3, 5, 3, 5, 5, 3, 3, 5, 5, 3, 3, 5,
+    3, 5, 3, 5, 5, 3, 8,  3, 5, 3, 5, 5, 3, 8,  3, 5, 3, 5, 5, 3];
+  blackRhythm := [
+    3, 5, 3, 5, 5, 3, 8,  3, 5, 3, 5, 5, 3, 8,  3, 5, 3, 5, 5, 3, 3, 5, 5, 3, 3, 5, 3, 5, 3, 5, 5, 3, 8,
+    3, 5, 3, 5, 5, 3, 8,  3, 5, 3, 5, 5, 3, 8,  3, 5, 3, 5, 5, 3, 3, 5, 5, 3, 3, 5, 3, 5, 3, 5, 5, 3, 8,
+    3, 5, 3, 5, 5, 3, 8,  3, 5, 3, 5, 5, 2, 7,  3, 4, 3, 4, 4, 2, 2, 4, 4, 2, 2, 3, 2, 3, 1, 3, 3, 1, 4,
+    1, 3, 1, 2, 2, 1, 3,  1, 2, 1, 2, 2, 1, 3,  1, 2, 1, 2, 2, 1, 1, 2, 2, 1, 1, 2, 1, 2, 1, 2, 2, 1, 3,
+    1, 3, 1, 2, 2, 1, 3,  1, 2, 1, 2, 2, 1, 3,  1, 2, 1, 2, 2, 1, 1, 2, 2, 1, 1, 2, 1, 2, 1, 2, 2, 1, 2,
+    1, 2, 1, 2, 2, 1, 2,  1, 2, 1, 2, 2, 1, 2,  1, 2, 1, 2, 2, 1, 1, 2, 2, 1, 1, 2, 1, 2, 1, 2, 2, 1, 2,
+    1, 2, 1, 2, 2, 1, 2,  1, 2, 1, 2, 2, 1, 2,  1, 2, 1, 2, 2, 1, 1, 2, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 2,
+    1, 1, 1, 1, 1, 1, 2,  1, 1, 1, 1, 1, 1, 2,  1, 1, 1, 1, 1, 1, 1, 1, 5, 3, 3, 5, 3, 5, 3, 5, 5, 3, 8,
+    3, 5, 3, 5, 5, 3, 8,  3, 5, 3, 5, 5, 3, 8,  3, 5, 3, 5, 5, 3, 3, 5, 6, 3, 3, 5, 3, 5, 3, 6, 5, 3, 8,
+    3, 6, 3, 5, 5, 3, 9,  3, 5, 3, 5, 6, 3, 8,  3, 5, 3, 6, 5, 3, 3, 5, 6, 3, 3, 5, 3, 5, 3, 6, 5, 3, 9,
+    3, 7, 3, 8, 9, 3, 13,  3, 11, 3, 21];
+  whiteVoiceAt := [0, 261, 284, 297]; whiteVoiceN := [-1, 1, 2, 3];   (* -1: lower octave, else chord size *)
+  blackVoiceAt := [0, 254, 286]; blackVoiceN := [-1, 1, 2];
+  fgTime := [0, 0]; fgEighths := [1, 1]; modeDeg := [41, 26];
+  PAR
+    WITH part = HIRE("Acoustic Grand Piano", "right hand") DO Foreground(0) END
+  | WITH part = HIRE("Acoustic Grand Piano", "left hand") DO Foreground(1) END
+  | WITH part = HIRE("Acoustic Grand Piano", "right hand background") DO Background(0) END
+  | WITH part = HIRE("Acoustic Grand Piano", "left hand background") DO Background(1) END
+  END
+END Ligeti.

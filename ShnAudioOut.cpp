@@ -18,6 +18,7 @@
 */
 
 #include "ShnAudioOut.h"
+#include "ShnRenderer.h"
 #include "thirdparty/miniaudio.h"
 #include <QAtomicInt>
 #include <QElapsedTimer>
@@ -36,7 +37,7 @@ struct AudioOut::Imp
         Imp* imp = (Imp*)dev->pUserData;
         QElapsedTimer timer;
         timer.start();
-        // TODO: render events
+        imp->renderer->render((float*)out, frames);
         const qint64 budget = qint64(frames) * 1000000000 / dev->sampleRate;
         if( timer.nsecsElapsed() > budget )
             imp->lateBlocks.fetchAndAddOrdered(1);
@@ -126,3 +127,5 @@ QString AudioOut::deviceName() const
         return QString();
     return QString::fromUtf8(name, int(len));
 }
+
+

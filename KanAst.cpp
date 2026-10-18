@@ -3,7 +3,6 @@
 *
 *  This file is part of the Kanon algorithmic composition language project.
 *
-*
 *  GNU Lesser General Public License Usage
 *  This file may be used under the terms of the GNU Lesser
 *  General Public License version 2.1 or version 3 as published by the Free

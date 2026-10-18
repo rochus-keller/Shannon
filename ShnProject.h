@@ -23,6 +23,7 @@
 #include <QObject>
 #include <QStringList>
 #include <QExplicitlySharedDataPointer>
+#include "ShnSound.h"
 #include "KanValidator2.h"
 
 class QDir;
@@ -79,8 +80,12 @@ namespace Shn
         QStringList getParams() const { return d_params; }
         void setParams( const QStringList& );
         QMap<QByteArray,QByteArray> getParamMap() const;
+        QStringList getFonts(bool resolved = false) const;
         int getMidiPort() const { return d_midiPort; }
         void setMidiPort(int);
+        SoundSettings& sound() { return d_sound; } // call touch() after changes!
+        const SoundSettings& sound() const { return d_sound; }
+        void touchSound() { touch(); }
 
         bool addFile(const QString& filePath );
         bool removeFile( const QString& filePath );
@@ -130,6 +135,7 @@ namespace Shn
         QByteArray d_main;
         quint32 d_seed;
         int d_midiPort; // -2 none, -1 virtual
+        SoundSettings d_sound;
         bool d_dirty;
     };
 }

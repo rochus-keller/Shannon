@@ -22,6 +22,7 @@
 #include "ShnProject.h"
 #include "KanParser2.h"
 #include "KanLexer.h"
+#include "ShnReader.h"
 #include <QBuffer>
 #include <QDir>
 #include <QtDebug>
@@ -51,11 +52,14 @@ void Project::clear()
     d_buildDir.clear();
     d_seed = 1;
     d_midiPort = -2;
+    d_sound = SoundSettings();
 }
 
 void Project::createNew()
 {
     clear();
+    const SoundSettings g = SoundSettings::global();
+    d_sound = g;
     d_dirty = false;
     emit sigModified(d_dirty);
     emit sigRenamed();
@@ -149,6 +153,40 @@ QMap<QByteArray, QByteArray> Project::getParamMap() const
             res[kv.left(eq).trimmed()] = kv.mid(eq + 1).trimmed();
     }
     return res;
+}
+
+QStringList Project::getFonts(bool resolved) const
+{
+    if( !resolved )
+        return d_sound.fonts;
+    QStringList result;
+    const QString projectDir = QFileInfo(d_filePath).absolutePath();
+    for( int i = 0; i < d_sound.fonts.size(); i++ )
+    {
+        const QString original = d_sound.fonts[i];
+        const QString path = resolve(original);
+        QString found;
+        QFileInfo fi(path);
+        if( fi.isAbsolute() && fi.isFile() )
+            found = fi.absoluteFilePath();
+        else
+        {
+            const QString relative = QDir(projectDir).absoluteFilePath(path);
+            if( QFileInfo(relative).isFile() )
+                found = QFileInfo(relative).absoluteFilePath();
+            else
+            {
+                const QString basename = QDir(projectDir).absoluteFilePath(QFileInfo(path).fileName());
+                if( QFileInfo(basename).isFile() )
+                    found = QFileInfo(basename).absoluteFilePath();
+            }
+        }
+        if( found.isEmpty() )
+            qWarning("soundfont %s not found", qPrintable(original));
+        else
+            result.append(found);
+    }
+    return result;
 }
 
 void Project::setMidiPort(int p)
@@ -408,6 +446,7 @@ bool Project::save()
     out.remove("PianoFont");
     out.beginGroup("Sound");
     out.remove("Master");
+    d_sound.write(out);
     out.endGroup();
 
     out.beginWriteArray("Modules", d_list.size() );
@@ -426,6 +465,24 @@ bool Project::save()
     return true;
 }
 
+static bool readShn(QIODevice& device, QSettings::SettingsMap& map)
+{
+    QFile* file = qobject_cast<QFile*>(&device);
+    ShnReader reader(device, file ? file->fileName() : QString(), map);
+    return reader.read();
+}
+
+static bool writeShn(QIODevice&, const QSettings::SettingsMap&)
+{
+    return false;
+}
+
+static QSettings::Format shnFormat()
+{
+    static const QSettings::Format format = QSettings::registerFormat("shn", readShn, writeShn);
+    return format;
+}
+
 bool Project::loadFrom(const QString& filePath)
 {
     clear();
@@ -434,7 +491,10 @@ bool Project::loadFrom(const QString& filePath)
 
     QDir dir = QFileInfo(d_filePath).dir();
 
-    QSettings in(d_filePath);
+    const bool shn = QFileInfo(d_filePath).suffix() == "shn";
+    QSettings in(d_filePath, shn ? shnFormat() : QSettings::IniFormat);
+    if( shn && in.status() != QSettings::NoError )
+        return false;
 
     d_main = in.value("MainModule").toByteArray();
     d_workingDir = in.value("WorkingDir").toString();
@@ -457,6 +517,21 @@ bool Project::loadFrom(const QString& filePath)
     }
     d_params = in.value("Params").toStringList();
     d_midiPort = in.value("MidiPort", -2).toInt();
+    const bool hasFontArray = in.contains("Sound/Fonts/size");
+    in.beginGroup("Sound");
+    d_sound.read(in, false, true);
+    in.endGroup();
+    if( !hasFontArray )
+    {
+        d_sound.fonts.clear();
+        const QString gm = in.value("SoundFont").toString();
+        const QString piano = in.value("PianoFont").toString();
+        if( !gm.isEmpty() )
+            d_sound.fonts.append(gm);
+        if( !piano.isEmpty() )
+            d_sound.fonts.append(piano);
+    }
+    d_sound.master = SoundSettings::global().master;
 
     const int count = in.beginReadArray("Modules");
     for( int i = 0; i < count; i++ )

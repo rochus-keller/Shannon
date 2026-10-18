@@ -1,0 +1,143 @@
+MODULE Jazz;
+(* Etude 6b: the automatic jazz combo of Taube's Common Music tutorial jazz.lisp (after a program by Erik Flister, CCRMA), 
+   A conductor runs 48 bars of a twelve-bar blues in B flat and starts five one-bar processes per bar:
+   piano (clusters from a heap of the jazz scale on swung or triplet eighths), cymbals 
+   (a fixed ride pattern with chance strokes), high hat (beats two and four), drums 
+   (snare or bass drum or rest on swung eighths) and bass 
+   (tonic and colour tones chosen by a beat map over twelve triplets).
+   The loudness of a chorus is a chance between half and full. *)
+IMPORT Pat;
+
+CONST measures = 48; tempo = 120;
+      t8 = 1n DIV 12; tq = 1n DIV 6;                          (* triplet eighth and triplet quarter *)
+      p = 0.4; mp = 0.5; mf = 0.6; f = 0.7; ff = 0.8; fff = 0.9; ffff = 1.0;   (* CM dynamics *)
+      rest = 0; tonic = 1; colour = 2;
+      hihat = 42; snare = 40; kick = 35; ride1 = 51; ride2 = 59;
+
+VAR scale, changes: ARRAY OF INTEGER; ampl: REAL;
+    piano, bass, drums: VOICE;
+
+PROCEDURE Vel(dyn: REAL): INTEGER;
+RETURN FLOOR(dyn * ampl * 127.0) END Vel;
+
+PROCESS HighHat;
+VAR i: INTEGER;
+BEGIN
+  WITH part = drums DO
+    FOR i := 0 TO 3 DO
+      IF ODD(i) THEN NOTE(hihat, t8, Vel(mp)) END;
+      WAIT(4n)
+    END
+  END
+END HighHat;
+
+PROCESS Drums;
+VAR i, k, r: INTEGER;
+BEGIN
+  WITH part = drums DO
+    FOR i := 0 TO 7 DO
+      k := Pat.Weighted([rest, snare, kick], [1, 4, 4]);
+      IF ODD(i) THEN r := t8 ELSE r := tq END;
+      IF k # rest THEN
+        IF Pat.Odds(0.1) THEN NOTE(k, r, Vel(ffff)) ELSE NOTE(k, r, Vel(f)) END
+      END;
+      WAIT(r)
+    END
+  END
+END Drums;
+
+PROCEDURE Or12r(wt: INTEGER): INTEGER;
+(* ride 1 or a rest (weight wt) three times in five, else ride 2 or a rest *)
+VAR k: INTEGER;
+BEGIN
+  IF Pat.Weighted([1, 2], [3, 2]) = 1 THEN k := ride1 ELSE k := ride2 END;
+  IF RAND(1 + wt) > 0 THEN k := rest END
+RETURN k END Or12r;
+
+PROCESS Cymbals;
+VAR i, k: INTEGER; pattern: ARRAY OF INTEGER; amps: ARRAY OF REAL;
+BEGIN
+  pattern := [ride1, rest, -5, ride1, rest, ride1, ride1, -7, -7, ride1, -3, ride1];   (* -w: Or12r(w) *)
+  amps := [mf, mp, fff, f, mp, ffff, mf, mp, fff, f, mp, ffff];
+  WITH part = drums DO
+    FOR i := 0 TO 11 DO
+      k := pattern[i];
+      IF k < 0 THEN k := Or12r(-k) END;
+      IF k # rest THEN NOTE(k, t8, Vel(amps[i])) END;
+      WAIT(t8)
+    END
+  END
+END Cymbals;
+
+PROCESS Piano(on: INTEGER);
+VAR reps, i, j, k, n, r: INTEGER; heap: PROCEDURE(): INTEGER; a: ARRAY OF REAL; w: REAL;
+BEGIN
+  heap := Pat.Heap(scale);
+  IF Pat.Odds(0.65) THEN reps := 8 ELSE reps := 12 END;
+  WITH part = piano DO
+    FOR i := 0 TO reps - 1 DO
+      IF reps = 8 THEN
+        IF ODD(i) THEN r := t8 ELSE r := tq END;
+        IF i MOD 2 = 0 THEN IF Pat.Odds(0.5) THEN a := [mp, f] ELSE a := [mf, ff] END END
+      ELSE
+        r := t8;
+        IF i MOD 3 = 0 THEN IF Pat.Odds(0.5) THEN a := [mp, p, f] ELSE a := [mf, mp, ff] END END
+      END;
+      FOR j := 1 TO 2 DO                   (* a period of the weighting: two draws of heap or rest *)
+        IF Pat.Odds(0.5) THEN w := 1.15 ELSE w := 1.65 END;
+        IF Pat.Uniform() * (w + 1.0) < w THEN
+          n := 1 + RAND(4);
+          FOR k := 1 TO n DO NOTE(on + heap(), r, Vel(a[i MOD LEN(a)])) END
+        END
+      END;
+      WAIT(r)
+    END
+  END
+END Piano;
+
+PROCESS Bass(on: INTEGER);
+VAR i, x, k, d: INTEGER; map: ARRAY OF INTEGER; amps: ARRAY OF REAL;
+    tonics, colours: ARRAY OF INTEGER; durs: PROCEDURE(): INTEGER;
+    PROCEDURE Pick(pats: ARRAY OF ARRAY OF INTEGER; w: ARRAY OF INTEGER): ARRAY OF INTEGER;
+    RETURN pats[Pat.Index(w)] END Pick;
+BEGIN
+  tonics := [scale[0], scale[2], scale[4], scale[6], scale[7]];
+  colours := [scale[1], scale[3], scale[5], scale[6], scale[8]];
+  amps := [mp, p, ffff, fff, p, fff, mp, p, ffff, fff, mp, fff];
+  durs := Pat.Cycle([tq, t8, t8]);
+  NEW(map, 0);
+  map := Pat.Append(map, Pick([[1, 0, 0, 2], [1, 0, 0, 0], [1, 0, 1, 2], [1, 2, 1, 2], [1, 2, 1, 0]], [1000, 250, 220, 65, 14]));
+  map := Pat.Append(map, Pick([[0, 0, 1], [0, 0, 0], [0, 2, 1], [1, 2, 1], [1, 2, 0]], [1000, 250, 220, 38, 7]));
+  map := Pat.Append(map, Pick([[0, 0, 2], [0, 1, 2], [0, 0, 0], [2, 1, 2], [2, 1, 0]], [1000, 415, 250, 110, 18]));
+  map := Pat.Append(map, [Pat.Weighted([rest, tonic], [4, 1])]);
+  map := Pat.Append(map, [Pat.Weighted([rest, colour], [4, 1])]);
+  WITH part = bass DO
+    FOR i := 0 TO 11 DO
+      x := map[i]; d := durs();
+      IF x = tonic THEN k := Pat.Choose(tonics) ELSE k := Pat.Choose(colours) END;
+      IF x # rest THEN NOTE(on + k, d, Vel(amps[i])) END;
+      WAIT(t8)
+    END
+  END
+END Bass;
+
+PROCESS Conductor;
+VAR m, root: INTEGER;
+BEGIN
+  FOR m := 0 TO measures - 1 DO
+    IF m MOD 12 = 0 THEN ampl := 0.5 + 0.5 * Pat.Uniform() END;
+    root := changes[m MOD 12];
+    START Piano(root); START Cymbals; START HighHat; START Drums; START Bass(root - 12);
+    WAIT(1n)
+  END
+END Conductor;
+
+BEGIN
+  TEMPO(tempo);
+  scale := [0, 2, 3, 5, 7, 9, 10, 12, 14];                      (* dorian with decorated octave *)
+  changes := [58, 63, 58, 70, 63, 63, 58, 70, 65, 63, 58, 70];
+  (* bf3 ef4 bf3 bf ef4 ef bf3 bf f4 ef bf3 bf: CM gives a note name without octave the octave 4, so bf is bf4 *)
+  piano := HIRE("Acoustic Grand Piano"); bass := HIRE("Acoustic Bass"); drums := HIRE("Standard Kit");
+  ampl := 1.0;
+  Conductor
+END Jazz.

@@ -1,0 +1,47 @@
+MODULE Phrases;
+(* phrases as material *)
+IMPORT Phr;
+
+CONST theme = {o4 g8 a b >c d4 c8 b a2};
+
+VAR ph: PHRASE; kinds: ARRAY OF STRING; i: INTEGER;
+
+PROCEDURE Legato*(ph: PHRASE): PHRASE;
+VAR a: ARRAY OF TONE; i: INTEGER;
+BEGIN
+  a := NOTES(ph);
+  FOR i := 0 TO LEN(a) - 2 DO a[i].d := MAX(a[i].d, a[i + 1].t - a[i].t) END
+RETURN MKPHRASE(a, LENGTH(ph)) END Legato;
+
+PROCEDURE Echo(ph: PHRASE; delay, drop: INTEGER): PHRASE;
+VAR a, b: ARRAY OF TONE; i: INTEGER;
+BEGIN
+  a := NOTES(ph);
+  NEW(b, 2 * LEN(a));
+  FOR i := 0 TO LEN(a) - 1 DO
+    b[i] := a[i];
+    b[LEN(a) + i] := Phr.Tone(a[i].t + delay, a[i].p, a[i].d, MAX(1, 80 - drop))
+  END
+RETURN MKPHRASE(b, LENGTH(ph) + delay) END Echo;
+
+BEGIN
+  TEMPO(110);
+  PLAY(theme);
+  PLAY(Phr.Transpose(theme, 5));
+  PLAY(Phr.Invert(theme));
+  PLAY(Phr.Retro(theme));
+  PLAY(Phr.Diminish(theme, 2) * 2);
+  PLAY(Phr.Rotate(theme, 2));
+  PLAY(Phr.Fragment(theme, 0, 4) * 2);
+  kinds := ["p", "r", "i", "ri", "a", "d", "?"];
+  FOR i := 0 TO LEN(kinds) - 1 DO PLAY(Phr.Variant(theme, kinds[i])) END;
+  PLAY(Phr.Accent(theme, [1, 0, 0], 30));
+  PLAY(Phr.Arpeggiate({o4 c1/e/g/b}, 8n));
+  PLAY(Phr.Chordize({o4 c8 e g >c}));
+  PLAY(Legato(theme));
+  PLAY(Echo({o5 c8 r e r g r}, 16n, 30));
+  ph := Phr.Make([60, 64, 67, 72], [8n, 8n, -8n, 4n], NIL);
+  PLAY(ph + Phr.Rest(4n) + Phr.Chord([60, 64, 67], 2n));
+  PLAY(Phr.Snap(Phr.Transpose(theme, 1), PITCHES({o4 g a b >c d e f#})));
+  PLAY(Phr.Ambitus(Phr.Transpose(theme, 24), 60, 72))
+END Phrases.

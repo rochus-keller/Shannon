@@ -1194,13 +1194,21 @@ bool Validator2::builtin(Expression* e, quint8 id)
     int min = 1, max = 1;
     switch( id )
     {
-    case Builtin::NOW: case Builtin::MIDIIN: case Builtin::RATE:
+    case Builtin::NOW:
+    case Builtin::MIDIIN:
+    case Builtin::RATE:
         min = max = 0;
         break;
-    case Builtin::MAX: case Builtin::MIN: case Builtin::CC:
+    case Builtin::MAX:
+    case Builtin::MIN:
+    case Builtin::CC:
         min = max = 2;
         break;
-    case Builtin::INC: case Builtin::DEC: case Builtin::EMIT: case Builtin::AWAIT: case Builtin::NEW:
+    case Builtin::INC:
+    case Builtin::DEC:
+    case Builtin::EMIT:
+    case Builtin::AWAIT:
+    case Builtin::NEW:
         max = 2;
         break;
     case Builtin::NOTE:
