@@ -1,0 +1,21 @@
+(* converted from Gamelan.shnpro *)
+seed: 1111
+modules: "Kotekan.kan", "Phase.kan"
+fonts: "/home/me/Downloads/Chateau Grand Lite-v1.0.sf2",
+  "/home/me/Downloads/Versilian_Studios_Marimba.sf2"
+room: 0.85  damp: 0.27  wet: 0.25  width: 0.8  exportGain: -9.0
+lookahead: 250
+
+voice "Acoustic Grand Piano"
+  font: "Chateau Grand Lite-v1.0.sf2" sound: "Chateau Grand"
+end
+
+voice "Piano 1"
+  font: "Chateau Grand Lite-v1.0.sf2" sound: "Dark Grand"
+  gain: 1.0 pan: -0.3 send: 2.0
+end
+
+voice "Piano 2"
+  font: "Versilian_Studios_Marimba.sf2" sound: "Marimba"
+  gain: 1.19 pan: 0.35 send: 1.98
+end

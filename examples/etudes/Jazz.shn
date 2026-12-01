@@ -1,0 +1,73 @@
+seed: 1111
+modules: "Jazz.kan"
+fonts: "/usr/share/sounds/sf2/FluidR3_GM.sf2",
+  "/home/me/Downloads/Chateau Grand Lite-v1.0.sf2"
+lookahead: 250
+
+voice "Acoustic Bass"
+  font: "FluidR3_GM.sf2" sound: "Synth Bass 4"
+  gain: 1.24 pan: -0.6 send: 1.0
+end
+
+voice "Acoustic Grand Piano"
+  font: "Chateau Grand Lite-v1.0.sf2" sound: "Bright Grand"
+  gain: 1.24 pan: 0.0 send: 2.0
+end
+
+voice "Grand Piano"
+  font: "Chateau Grand Lite-v1.0.sf2" sound: "Chateau Grand"
+end
+
+voice "Klavier"
+  font: "Chateau Grand Lite-v1.0.sf2" sound: "Chateau Grand"
+  gain: 1.0 pan: 0.0 send: 2.0
+end
+
+voice "Standard Kit"
+  font: "FluidR3_GM.sf2" sound: "Jazz 1"
+  gain: 1.33 pan: 0.0 send: 1.0
+end
+
+voice "left hand"
+  font: "Chateau Grand Lite-v1.0.sf2" sound: "Chateau Grand"
+end
+
+voice "left hand background"
+  font: "Chateau Grand Lite-v1.0.sf2" sound: "Chateau Grand"
+end
+
+voice "right hand"
+  font: "Chateau Grand Lite-v1.0.sf2" sound: "Chateau Grand"
+end
+
+voice "right hand background"
+  font: "Chateau Grand Lite-v1.0.sf2" sound: "Chateau Grand"
+end
+
+voice "Alto Sax"
+  gain: 1.0 pan: 0.6 send: 1.0
+end
+
+voice "Cello"
+  gain: 1.0 pan: -0.69 send: 1.0
+end
+
+voice "Flute"
+  gain: 1.0 pan: 0.55 send: 1.0
+end
+
+voice "Jazz Kit"
+  gain: 0.76 pan: 0.0 send: 1.0
+end
+
+voice "Streicher"
+  gain: 1.38 pan: 0.0 send: 1.0
+end
+
+voice "Viola"
+  gain: 1.0 pan: -0.3 send: 1.0
+end
+
+voice "Violin"
+  gain: 1.0 pan: 0.63 send: 1.0
+end

@@ -21,6 +21,7 @@
 */
 
 #include "ShnEvent.h"
+#include "ShnReverb.h"
 #include <QString>
 #include <QStringList>
 #include <QList>
@@ -59,6 +60,7 @@ namespace Shn
         float masterGain() const { return d_master; }
         float channelLevel(int ch); // peak since last call
         QString presetName(int ch) const;
+        Reverb& reverb() { return d_reverb; }
     private:
         void renderBlock(float* out, int frames);
         void freeVoices(int ch, int key);
@@ -71,6 +73,7 @@ namespace Shn
         float d_master;
         bool d_quiet;
         QVector<float> d_chanBuf, d_sendBuf;
+        Reverb d_reverb;
     };
 
     class SynthSet
@@ -90,6 +93,7 @@ namespace Shn
         void setMasterGain(float gain);
         float masterGain() const { return d_master; }
         float channelLevel(int font, int channel);
+        Reverb& reverb(int font);
     private:
         Synth d_default;
         QList<Synth*> d_synths;

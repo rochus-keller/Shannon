@@ -1,0 +1,85 @@
+# author: Rochus Keller (me@rochus-keller.ch)
+# License: GPL
+# https://github.com/rochus-keller/BUSY/blob/main/README.md on how to use this file
+
+if busy_version < "2023-01-15" {
+    error("this version of BUSY is not compatible with this build")
+}
+
+let mtconf : Config {
+    .cflags = [ "/O2", "/MT" ]
+}
+
+if (build_mode == `optimized) && (target_toolchain == `msvc) {
+    set_defaults(target_toolchain,mtconf)
+}
+
+submod qtmini = ../LeanQt (HAVE_FILEIO, HAVE_COREAPP,HAVE_THREADS, HAVE_OBJECT)
+
+let compiler_files = [
+        ./KanToken.cpp
+        ./KanTokenType.cpp
+        ./KanLexer.cpp
+        ./KanAst.cpp
+        ./KanParser2.cpp
+        ./KanValidator2.cpp
+        ./KanPhraseTokenType.cpp
+        ./KanLjbcGen.cpp
+	]
+
+let runtime_files = [
+        ../LjTools/LuaJitBytecode2.cpp
+        ../LjTools/Engine3.cpp
+        ../LjTools/LuaJitComposer2.cpp
+        ../LjTools/LuaJitHelper.cpp
+        ./thirdparty/RtMidi.cpp
+        ./ShnEventQueue.cpp
+        ./ShnReverb.cpp
+        ./ShnSynth.cpp
+        ./ShnVorbis.c
+        ./ShnRenderer.cpp
+        ./ShnAudioOut.cpp
+        ./ShnMiniaudio.c
+        ./ShnMidiOut.cpp
+        ./ShnSound.cpp
+        ./ShnSmfWriter.cpp
+        ./ShnWavWriter.cpp
+        ./ShnSequencer.cpp
+        ./ShnProject.cpp
+    ]
+    
+let runtime_moc : Moc {
+    .deps += qtmini.copy_moc ;
+    .sources += [
+        ../LjTools/Engine3.h
+        ./ShnProject.h
+    ]
+}
+
+let runtime_rcc : Rcc {
+    .deps += qtmini.copy_rcc ;
+    .sources += ./Shannon.qrc
+}
+
+let shannon ! : Executable {
+    .configs += [ qtmini.qt_client_config ]
+    .deps += [ qtmini.libqt runtime_rcc runtime_moc ]
+    .include_dirs += [ ../LuaJIT-2.1/src .. ]
+    .lib_dirs += [ ../LuaJIT-2.1/src ]
+    .sources += compiler_files + runtime_files;
+    .sources += [ ./ShnMain.cpp ]
+    if target_os == `win32 {
+        if target_toolchain == `msvc {
+            .lib_files +=  [ ../LuaJIT-2.1/src/lua51.lib ]
+        } else {
+            .lib_files += [ ../LuaJIT-2.1/src/libluajit.a ]
+            .lib_names += [ "winmm" ]
+            .ldflags += [ "-static" "-static-libgcc" "-static-libstdc++" ]
+        }
+        .deps += qtmini.libqtwinmain
+    } else {
+        .lib_names += [ "dl" ]
+        .lib_files += [ ../LuaJIT-2.1/src/libluajit.a ]
+        .ldflags += [ "-rdynamic" ]
+    }
+}

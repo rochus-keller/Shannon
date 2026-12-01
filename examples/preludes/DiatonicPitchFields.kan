@@ -1,0 +1,349 @@
+module DiatonicPitchFields
+
+(* (c) 2026 Rochus Keller, me@rochus-keller.ch.
+   Episodes of a diatonic pitch field, 2 to 5 layers of four kinds (A periodic, B irregular, C color/talea,
+   D random subset) strike on a common pulse, per pulse at most notesPerPulseMax of the loudest strikes sound.
+   This piece is again inspired by the transcription of Akihiko Matsumoto's Preludes for Piano, Book 2 No. 2.
+   Works best with tempo 70 or 80 and seed 1111 or 19256. *)
+
+import Pat
+
+const
+  minutes = 60 bpm = 70 pulse = 16n startTonic = 9
+  episodeMedian = 15.0 episodeSigma = 0.6 episodeMin = 12.0 episodeMax = 150.0
+  keepRegister = 0.7 registerDrift = 4.0 registerLo = 54.0 registerHi = 86.0 clampLo = 52.0 clampHi = 86.0
+  fieldSizeMin = 5 fieldSizeMax = 12 fieldRadius = 14 pitchMin = 36 pitchMax = 107
+  velocityMin = 38.0 velocityMax = 75.0 rampMin = 3.0 rampMax = 25.0 holdMin = 0.0 holdMax = 30.0
+  jumpProbability = 0.6
+  layersMin = 2 layersMax = 5 replaceMin = 0.5 replaceMax = 0.9 lifetimeMedian = 8.0
+  aSwitch = 0.001 bLo = 2 bHiMin = 3 bHiMax = 6 bRepeat = 0.75
+  cUp = 0.6 cAdjacent = 1 cIntervalMin = 3 cIntervalMax = 5
+  dSubsetMin = 3 dSubsetMax = 12 dFire = 0.85
+  doubleProbability = 0.1 dissonanceDrop = 0.5
+  offsetSigma = 4.7 pitchSlope = 0.25 velocitySigma = 4.0 velocityLo = 15 velocityHi = 115
+  shortGate = 0.3 longGate = 0.95 shortProbability = 0.5 lengthSigma = 0.2 lengthMin = 0.03
+  notesPerPulseMax = 5
+  pedalStart = 0.9 repedalMedianMs = 47.0 repedalSigma = 0.4
+  longLift = 0.1 longLiftMinMs = 200.0 longLiftMaxMs = 1000.0
+  softBelow = 50.0 softProbability = 0.7 softMin = 22.0 softMax = 48.0 softGap = 60.0
+  maxLayers = 5 maxHits = 10
+
+type
+  Layer = record next: procedure(): integer left: integer offset: real doubled: boolean end
+
+var
+  tonic, fieldVersion, hits, segStart, rampEnd, segEnd, softUntil, softLastEnd: integer
+  centre, env, segFrom, segTo: real
+  field: array of integer
+  hitP, hitV, hitD: array maxHits of integer
+  piano: voice
+
+procedure Uniform(lo, hi: real): real
+return Pat.UniformIn(lo, hi) end Uniform
+
+procedure Pulses(secs: real): integer
+return max(1, round(seconds(secs) / pulse)) end Pulses
+
+procedure Has(a: array of integer n, p: integer): boolean
+var i: integer
+begin i := 0 while (i < n) & (a[i] # p) do i := i + 1 end
+return i < n end Has
+
+procedure IndexOf(a: array of integer p: integer): integer
+var i: integer
+begin i := 0 while (i < len(a)) & (a[i] # p) do i := i + 1 end
+return i end IndexOf
+
+procedure Diatonic(p: integer mode: array of integer): boolean
+return Pat.Contains(mode, (p - tonic) mod 12) end Diatonic
+
+procedure Nearest(p: integer): integer // nearest field pitch, ties at random
+var i, d, best, ties, res: integer
+begin
+  best := 1000 ties := 0 res := field[0]
+  for i := 0 to len(field) - 1 do
+    d := abs(field[i] - p)
+    if d < best then best := d ties := 1 res := field[i]
+    elsif d = best then ties := ties + 1 if Pat.Between(0, ties) = 0 then res := field[i] end
+    end
+  end
+return res end Nearest
+
+procedure Remap(a: array of integer size: integer): array of integer // size distinct field pitches near a
+var near, res: array of integer n, i, p: integer
+begin
+  size := min(size, len(field)) new(near, len(field)) n := 0
+  for i := 0 to len(a) - 1 do
+    p := Nearest(a[i]) if (n < len(field)) & ~Has(near, n, p) then near[n] := p n := n + 1 end
+  end
+  new(res, size) i := 0
+  while i < size do
+    if n > size then p := near[Pat.Between(0, n)] elsif i < n then p := near[i] else p := Pat.Choose(field) end
+    if ~Has(res, i, p) then res[i] := p i := i + 1 end
+  end
+return res end Remap
+
+procedure MakeField()
+var mode, cand, sel: array of integer nc, ns, size, i, p: integer
+begin
+  mode := Pat.Mode("major") new(cand, pitchMax - pitchMin + 1) nc := 0
+  for p := pitchMin to pitchMax do
+    if (abs(p - centre) <= fieldRadius) & Diatonic(p, mode) then cand[nc] := p nc := nc + 1 end
+  end
+  size := min(Pat.Between(fieldSizeMin, fieldSizeMax + 1), nc)
+  new(sel, fieldSizeMax) ns := 0
+  for i := 0 to len(field) - 1 do // keep old pitches, chromatic ones moved to a diatonic neighbour
+    p := field[i]
+    if abs(p - centre) <= fieldRadius then
+      if ~Diatonic(p, mode) then
+        if Has(cand, nc, p - 1) & (~Has(cand, nc, p + 1) or Pat.Odds(0.5)) then p := p - 1
+        elsif Has(cand, nc, p + 1) then p := p + 1 else p := -1 end
+      end
+      if (p >= pitchMin) & ~Has(sel, ns, p) then sel[ns] := p ns := ns + 1 end
+    end
+  end
+  while ns > size do i := Pat.Between(0, ns) sel[i] := sel[ns - 1] ns := ns - 1 end
+  while ns < size do p := cand[Pat.Between(0, nc)] if ~Has(sel, ns, p) then sel[ns] := p ns := ns + 1 end end
+  new(field, size) for i := 0 to size - 1 do field[i] := sel[i] end
+  field := Pat.Sort(field) fieldVersion := fieldVersion + 1
+end MakeField
+
+procedure Color(size: integer): array of integer // field pitches, preferring neighbours and thirds/fourths
+var color, ok: array of integer n, k, i, j, d: integer near: boolean
+begin
+  new(color, size) new(ok, len(field)) color[0] := Pat.Choose(field) n := 1
+  while n < size do
+    k := 0
+    for i := 0 to len(field) - 1 do
+      if ~Has(color, n, field[i]) then
+        near := false
+        for j := 0 to n - 1 do
+          d := abs(field[i] - color[j])
+          if ((d >= cIntervalMin) & (d <= cIntervalMax)) or (abs(i - IndexOf(field, color[j])) <= cAdjacent) then
+            near := true
+          end
+        end
+        if near then ok[k] := field[i] k := k + 1 end
+      end
+    end
+    if k = 0 then
+      for i := 0 to len(field) - 1 do if ~Has(color, n, field[i]) then ok[k] := field[i] k := k + 1 end end
+    end
+    color[n] := ok[Pat.Between(0, k)] n := n + 1
+  end
+return Pat.Sort(color) end Color
+
+procedure Talea(size: integer): array of integer
+var t: array of integer i, c: integer
+begin
+  new(t, size) for i := 0 to size - 1 do t[i] := 1 end
+  c := 0 if size < 4 then c := Pat.Between(0, 4) end
+  if size = 2 then
+    if c = 1 then t[1] := 3 elsif c = 2 then t[0] := 2 t[1] := 2 elsif c = 3 then t[1] := 2 end
+  elsif (size = 3) & (c > 0) then t[(c + 1) mod 3] := 2
+  end
+return t end Talea
+
+(* layer generators: called once per pulse, return a pitch or -1, they follow field changes *)
+
+procedure Periodic(): procedure(): integer
+var pitch, period, wait, seen: integer
+  procedure Next(): integer
+  var p: integer
+  begin
+    if seen # fieldVersion then pitch := Nearest(pitch) seen := fieldVersion end
+    if Pat.Odds(aSwitch) then period := Pat.Weighted([2, 3, 4], [4, 3, 3]) end
+    p := -1
+    if wait > 0 then wait := wait - 1 else p := pitch wait := period - 1 end
+  return p end Next
+begin
+  pitch := Pat.Choose(field) seen := fieldVersion
+  period := Pat.Weighted([2, 3, 4], [4, 3, 3]) wait := Pat.Between(0, period)
+return Next end Periodic
+
+procedure Irregular(): procedure(): integer
+var pitch, hi, ioi, wait, seen: integer
+  procedure Next(): integer
+  var p: integer
+  begin
+    if seen # fieldVersion then pitch := Nearest(pitch) seen := fieldVersion end
+    p := -1
+    if wait > 0 then wait := wait - 1
+    else
+      p := pitch if ~Pat.Odds(bRepeat) then ioi := Pat.Between(bLo, hi + 1) end
+      wait := ioi - 1
+    end
+  return p end Next
+begin
+  pitch := Pat.Choose(field) seen := fieldVersion
+  hi := Pat.Between(bHiMin, bHiMax + 1) ioi := Pat.Between(bLo, hi + 1) wait := 0
+return Next end Irregular
+
+procedure Isorhythm(): procedure(): integer
+var color, talea: array of integer up: boolean c, t, wait, seen: integer
+  procedure Next(): integer
+  var p: integer
+  begin
+    if seen # fieldVersion then color := Pat.Sort(Remap(color, len(color))) seen := fieldVersion end
+    p := -1
+    if wait > 0 then wait := wait - 1
+    else
+      if up then p := color[c] else p := color[len(color) - 1 - c] end
+      c := (c + 1) mod len(color) wait := talea[t] - 1 t := (t + 1) mod len(talea)
+    end
+  return p end Next
+begin
+  color := Color(Pat.Weighted([2, 3, 4], [65, 30, 5])) talea := Talea(len(color))
+  up := Pat.Odds(cUp) c := 0 t := 0 wait := 0 seen := fieldVersion
+return Next end Isorhythm
+
+procedure Scatter(): procedure(): integer
+var subset: array of integer last, seen: integer
+  procedure Next(): integer
+  var p: integer
+  begin
+    if seen # fieldVersion then
+      subset := Remap(subset, len(subset)) if last >= 0 then last := Nearest(last) end seen := fieldVersion
+    end
+    p := -1
+    if Pat.Odds(dFire) then
+      p := Pat.Choose(subset)
+      while (p = last) & (len(subset) > 1) do p := Pat.Choose(subset) end
+      last := p
+    end
+  return p end Next
+begin
+  subset := Remap(field, Pat.Between(dSubsetMin, dSubsetMax + 1)) last := -1 seen := fieldVersion
+return Next end Scatter
+
+procedure NewLayer(): Layer
+var l: Layer kind: integer
+begin
+  new(l) kind := Pat.Weighted([0, 1, 2, 3], [45, 20, 15, 20])
+  if kind = 0 then l.next := Periodic() elsif kind = 1 then l.next := Irregular()
+  elsif kind = 2 then l.next := Isorhythm() else l.next := Scatter() end
+  l.left := Pulses(Pat.Expon(lifetimeMedian / ln(2.0)))
+  l.offset  := Pat.Gauss(0.0, offsetSigma) l.doubled := Pat.Odds(doubleProbability)
+return l end NewLayer
+
+(* loudness envelope: ramps to a new target, holds, may start una corda below softBelow *)
+
+procedure Segment(v0, v1: real)
+begin
+  segStart := now() segFrom := v0 segTo := v1
+  rampEnd := segStart + Pulses(Uniform(rampMin, rampMax)) * pulse
+  segEnd := rampEnd + round(seconds(Uniform(holdMin, holdMax)) / pulse) * pulse
+  if (v1 < softBelow) & (softUntil = 0) & (now() - softLastEnd >= seconds(softGap)) & Pat.Odds(softProbability) then
+    softUntil := now() + seconds(Uniform(softMin, softMax)) soft(true)
+  end
+end Segment
+
+procedure Level(): real
+begin
+  if (softUntil > 0) & (now() >= softUntil) then soft(false) softLastEnd := softUntil softUntil := 0 end
+  if now() >= segEnd then Segment(segTo, Uniform(velocityMin, velocityMax)) end
+  if now() >= rampEnd then env := segTo else env := segFrom + (segTo - segFrom) * (now() - segStart) / (rampEnd - segStart) end
+return env end Level
+
+(* strikes of one pulse are collected, Flush plays the loudest, a dissonant one is dropped at random *)
+
+procedure Strike(p, v, d: integer)
+var i, same: integer dissonant: boolean
+begin
+  same := -1 dissonant := false
+  for i := 0 to hits - 1 do
+    if hitP[i] = p then same := i end
+    if (abs(p - hitP[i]) = 4) or (abs(p - hitP[i]) = 6) then dissonant := true end
+  end
+  if same >= 0 then
+    if v > hitV[same] then hitV[same] := v hitD[same] := d end
+  elsif (hits < maxHits) & ~(dissonant & Pat.Odds(dissonanceDrop)) then
+    hitP[hits] := p hitV[hits] := v hitD[hits] := d hits := hits + 1
+  end
+end Strike
+
+procedure Hit(p: integer level: real doubled: boolean)
+var v, d: integer gate: real
+begin
+  v := floor(max(velocityLo, min(velocityHi, level + pitchSlope * (p - 70) + Pat.Gauss(0.0, velocitySigma))))
+  if Pat.Odds(shortProbability) then gate := shortGate else gate := longGate end
+  d := max(seconds(lengthMin), round(pulse * gate * (1.0 + Pat.Gauss(0.0, lengthSigma))))
+  Strike(p, v, d)
+  if doubled then
+    if p + 12 <= pitchMax then Strike(p + 12, v - 3, d) else Strike(p - 12, v - 3, d) end
+  end
+end Hit
+
+procedure Flush()
+var i, k, best: integer
+begin
+  for k := 1 to min(hits, notesPerPulseMax) do
+    best := 0
+    for i := 1 to hits - 1 do
+      if (hitV[i] > hitV[best]) or ((hitV[i] = hitV[best]) & (hitP[i] < hitP[best])) then best := i end
+    end
+    note(hitP[best], hitD[best], hitV[best]) hitV[best] := -1
+  end
+  hits := 0
+end Flush
+
+process Repedal()
+var gap: real
+begin
+  if Pat.Odds(longLift) then gap := Uniform(longLiftMinMs, longLiftMaxMs)
+  else gap := Pat.LogNormal(repedalMedianMs, repedalSigma) end
+  pedal(false) wait(seconds(gap / 1000.0)) pedal(true)
+end Repedal
+
+process Pedal()
+begin wait(seconds(pedalStart)) pedal(true)
+end Pedal
+
+process Episodes()
+var layers: array maxLayers of Layer count, left, i, p: integer level: real
+
+  procedure Renew(target: integer) // replace a random part of the layers, then fill or cut to target
+  var order: array maxLayers of integer keep: array maxLayers of boolean replace, kept, i, j, t: integer
+  begin
+    replace := 0 if count > 0 then replace := min(count, round(Uniform(replaceMin, replaceMax) * count)) end
+    for i := 0 to count - 1 do order[i] := i keep[i] := false end
+    for i := count - 1 to 1 by -1 do j := Pat.Between(0, i + 1) t := order[i] order[i] := order[j] order[j] := t end
+    kept := min(target, count - replace)
+    for i := replace to replace + kept - 1 do keep[order[i]] := true end
+    j := 0 for i := 0 to count - 1 do if keep[i] then layers[j] := layers[i] j := j + 1 end end
+    for i := kept to target - 1 do layers[i] := NewLayer() end
+    count := target
+  end Renew
+
+begin
+  centre := Uniform(registerLo, registerHi) MakeField()
+  count := 0 Renew(Pat.Between(layersMin, layersMax + 1))
+  softUntil := 0 softLastEnd := -seconds(softGap) Segment(Uniform(velocityMin, velocityMax), Uniform(velocityMin, velocityMax))
+  loop
+    for left := Pulses(min(episodeMax, max(episodeMin, Pat.LogNormal(episodeMedian, episodeSigma)))) to 1 by -1 do
+      level := Level()
+      for i := 0 to count - 1 do
+        if layers[i].left = 0 then layers[i] := NewLayer() end
+        p := layers[i].next() layers[i].left := layers[i].left - 1
+        if p >= 0 then Hit(p, level + layers[i].offset, layers[i].doubled) end
+      end
+      Flush() wait(pulse)
+    end
+    tonic := (tonic + 7 * Pat.Weighted([-4, -3, -2, -1, 1, 2, 3, 4], [3, 8, 14, 25, 25, 14, 8, 3])) mod 12
+    if Pat.Odds(keepRegister) then centre := centre + Pat.Gauss(0.0, registerDrift)
+    else centre := Uniform(registerLo, registerHi) end
+    centre := min(clampHi, max(clampLo, centre)) MakeField() start Repedal()
+    if Pat.Odds(jumpProbability) then level := Uniform(velocityMin, velocityMax) Segment(level, level) end
+    Renew(Pat.Between(layersMin, layersMax + 1))
+  end
+end Episodes
+
+begin
+  tempo(bpm) piano := hire("Acoustic Grand Piano")
+  tonic := startTonic fieldVersion := 0 hits := 0 new(field, 0)
+  with part = piano, vnoise = 0.33, tnoise = 20, lnoise = 300 do
+    par Pedal() | Episodes() until seconds(minutes * 60.0) end
+    pedal(false) soft(false)
+  end
+  wait(1n*2) // let the reverb fade out
+end DiatonicPitchFields

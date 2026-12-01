@@ -68,6 +68,7 @@ bool Synth::load(const QString& path, int rate)
     d_rate = rate;
     tsf_set_output(d_tsf, TSF_STEREO_INTERLEAVED, rate, 0.0f);
     tsf_set_max_voices(d_tsf, 256);
+    d_reverb.setSampleRate(rate);
     reset();
     return true;
 }
@@ -85,6 +86,7 @@ bool Synth::loadMemory(const QByteArray& data, int rate)
     d_rate = rate;
     tsf_set_output(d_tsf, TSF_STEREO_INTERLEAVED, rate, 0.0f);
     tsf_set_max_voices(d_tsf, 256);
+    d_reverb.setSampleRate(rate);
     reset();
     return true;
 }
@@ -102,6 +104,7 @@ void Synth::reset()
         d_bank[ch] = 0;
         d_soft[ch] = false;
     }
+    d_reverb.mute();
 }
 
 void Synth::allSoundOff()
@@ -254,6 +257,7 @@ void Synth::renderBlock(float* out, int frames)
         }
         d_level[ch] = peak;
     }
+    d_reverb.process(sb, out, frames);
     if( !hasVoice )
     {
         float peak = 0.0f;
@@ -388,3 +392,7 @@ float SynthSet::channelLevel(int font, int channel)
     return y ? y->channelLevel(channel) : 0.0f;
 }
 
+Reverb& SynthSet::reverb(int font)
+{
+    return synth(font)->reverb();
+}

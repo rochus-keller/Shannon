@@ -1,11 +1,13 @@
 MODULE Jazz;
-(* Etude 6b: the automatic jazz combo of Taube's Common Music tutorial jazz.lisp (after a program by Erik Flister, CCRMA), 
-   A conductor runs 48 bars of a twelve-bar blues in B flat and starts five one-bar processes per bar:
-   piano (clusters from a heap of the jazz scale on swung or triplet eighths), cymbals 
-   (a fixed ride pattern with chance strokes), high hat (beats two and four), drums 
-   (snare or bass drum or rest on swung eighths) and bass 
-   (tonic and colour tones chosen by a beat map over twelve triplets).
-   The loudness of a chorus is a chance between half and full. *)
+
+(* This is the automatic jazz combo of Taube's Common Music tutorial jazz.lisp (after a program by Erik Flister, CCRMA);
+   a conductor runs 48 bars of a twelve-bar blues in B flat and starts five one-bar processes per bar:
+   piano (clusters from a heap of the jazz scale on swung or triplet eighths), cymbals (a fixed ride pattern with chance strokes),
+   high hat (beats two and four), drums (snare or bass drum or rest on swung eighths)
+   and bass (tonic and colour tones chosen by a beat map over twelve triplets).
+   The loudness of a chorus is a chance between half and full. 
+*)
+
 IMPORT Pat;
 
 CONST measures = 48; tempo = 120;

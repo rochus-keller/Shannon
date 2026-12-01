@@ -1,0 +1,62 @@
+MODULE Prelude22a;
+
+(* (c) 2026 Rochus Keller, me@rochus-keller.ch. 
+   Etude after Akihiko Matsumoto's Preludes for Piano, Book 2 No. 2 (Max/MSP), reconstructed from a transcription of the recording. 
+   The piece is a steady stream of sixteenths on which three to five independent layers run.
+   A layer repeats a cell of one to three pitches of the current scale every k pulses (k = 1..4),
+   drops a step now and then, and has its own loudness and articulation; the layers are born and die on their own clock. 
+   Over them a slow section process moves the key by a few fifths, shifts the register window,
+   sets a new loudness terrace and keeps the number of layers, and a sparse ornament puts single high notes on the texture.
+   The sustain pedal is down throughout and lifted at section changes; soft sections take the soft pedal.
+   The common mechanism is in PreludeLib.
+   Works best with bpm 80 or 70 and seed=1111.
+*)
+   
+IMPORT Pat, Lib := PreludeLib;
+
+CONST minutes = 60; bpm = 80;
+
+VAR mode, scale: ARRAY OF INTEGER;
+    key, lo, hi: INTEGER;
+    piano: VOICE; fine: SIGNAL;
+
+PROCESS Sections;
+VAR secs, pulses: INTEGER; soft, softOn: BOOLEAN;
+BEGIN
+  secs := 0; softOn := FALSE;
+  WHILE secs < minutes * 60 DO
+    IF Pat.Odds(0.7) THEN
+      key := (key + 7 * Pat.Weighted([-4, -3, -2, -1, 1, 2, 3], [4, 12, 7, 26, 23, 17, 10])) MOD 12;
+      scale := Pat.Scale(key, mode);
+      IF Pat.Odds(0.5) THEN PEDAL(FALSE); PEDAL(TRUE) END // lift the pedal at some key changes
+    END;
+    lo := Pat.Clamp(56 + (lo - 56) DIV 2 + Pat.Between(-10, 11), 40, 72); // a walk that leans back to the middle
+    hi := MIN(104, lo + 18 + RAND(14));
+    Lib.pool := Pat.Pool(Pat.Scale(key, mode), lo, hi);
+    Lib.level := Pat.Between(32, 96);
+    Lib.target := 3 + RAND(2);
+    IF Pat.Odds(0.3) THEN Lib.ornament := 40 ELSE Lib.ornament := 8 END;
+    soft := Lib.level < 48;
+    IF soft # softOn THEN SOFT(soft); softOn := soft END;
+    pulses := FLOOR((4.0 + Pat.Expon(12.0)) / 0.1875);
+    WAIT(pulses * Lib.pulse);
+    secs := NOW() DIV 2n     // a half note is one second at 80 bpm
+  END;
+  EMIT(fine)
+END Sections;
+
+BEGIN
+  TEMPO(bpm);
+  mode := Pat.Mode("major");
+  key := 9; lo := 56; hi := 88;
+  Lib.level := 60; Lib.target := 4; Lib.running := 0; Lib.ornament := 8;
+  Lib.periods := [45, 30, 15, 10]; Lib.cellTwo := -1.0; Lib.stacc := -1;
+  Lib.lenMin := 8.0; Lib.lenMean := 16.0; Lib.skipMin := 8;
+  piano := HIRE("Grand Piano");
+  WITH part = piano, vnoise = 0.33, tnoise = 20, lnoise = 300  DO
+    PEDAL(TRUE);
+    PAR Sections | Lib.Spawner | Lib.Ornament UNTIL fine END;
+    PEDAL(FALSE); SOFT(FALSE)
+  END
+  WAIT(1n*2) // let the reverb fade out
+END Prelude22a.

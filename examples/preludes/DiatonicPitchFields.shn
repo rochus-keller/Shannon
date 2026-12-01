@@ -1,0 +1,12 @@
+
+seed: 1111
+modules: "DiatonicPitchFields.kan"
+fonts: "/home/me/Downloads/Chateau Grand Lite-v1.0.sf2"
+room: 0.80  damp: 0.36  wet: 0.25  width: 0.70
+exportGain: -7.0
+lookahead: 250
+
+voice "Acoustic Grand Piano"
+  font: "Chateau Grand Lite-v1.0.sf2" sound: "Chateau Grand"
+  gain: 0.95 pan: 0.0 send: 1.58
+end

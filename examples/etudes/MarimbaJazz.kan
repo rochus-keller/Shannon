@@ -1,0 +1,102 @@
+MODULE MarimbaJazz;
+
+(* (c) 2026 Rochus Keller, me@rochus-keller.ch.
+   Quartet for four marimbas on a steady sixteenth pulse; each player is a process that invents a cell,
+   six to sixteen sixteenths long, with a Euclidean stroke pattern and a stepwise line of scale degrees in its own register,
+   repeats it, and sometimes lets it phase: after every second repetition the cell starts one slot later.
+   Because the cells have different lengths they drift against each other and align again.
+   Player 2 now and then takes player 1's cell and plays its complement a step lower, so the two hocket.
+   A conductor moves the key along the circle of fifths every two to six bars, mostly by one fifth,
+   and sets a loudness terrace and a density for all; the players read the key at every stroke, so a change sounds at once.
+   The players enter one by one; at the end each finishes its cell and falls silent, the bass last.
+*)
+
+IMPORT Pat;
+
+CONST pulse = 16n; total = 1000;   // beats 
+
+VAR scale, mask1, deg1: ARRAY OF INTEGER;
+    root, level, density, len1: INTEGER;
+    ending: BOOLEAN;
+    m1, m2, m3, m4: VOICE;
+
+PROCESS Player(id, lo, hi, vel, delay: INTEGER);
+VAR len, k, reps, r, s, i, d, shift, rest, acc: INTEGER; mask, deg: ARRAY OF INTEGER;
+    phasing, hocket: BOOLEAN;
+BEGIN
+  WAIT(delay * 4n);
+  WHILE ~ending DO
+    hocket := (id = 2) & (len1 > 0) & Pat.Odds(0.35);
+    IF hocket THEN
+      len := len1; mask := Pat.Complement(mask1); NEW(deg, len);
+      FOR i := 0 TO len - 1 DO deg[i] := deg1[i] - 1 - RAND(2) END
+    ELSE
+      len := Pat.Weighted([6, 8, 10, 12, 16], [2, 4, 2, 3, 1]);
+      k := Pat.Clamp(len DIV 2 + Pat.Between(-2, 3) + density - 2, 2, len - 1);
+      mask := Pat.Euclid(k, len); Pat.Rotate(mask, RAND(len));
+      NEW(deg, len); d := Pat.Between(lo, hi + 1);
+      FOR i := 0 TO len - 1 DO
+        deg[i] := d;
+        d := Pat.Clamp(d + Pat.Weighted([-3, -2, -1, 1, 2, 3], [1, 2, 5, 5, 2, 1]), lo, hi)
+      END
+    END;
+    IF id = 1 THEN len1 := len; mask1 := mask; deg1 := deg END;
+    phasing := Pat.Odds(0.4); shift := 0;
+    reps := Pat.Between(3, 8 + density * 2);
+    FOR r := 0 TO reps - 1 DO
+      FOR s := 0 TO len - 1 DO
+        i := (s + shift) MOD len;
+        IF mask[i] = 1 THEN
+          acc := 0; IF s = 0 THEN acc := 10 ELSIF s MOD 4 = 0 THEN acc := 4 END;
+          NOTE(Pat.Degree(scale, deg[i]), pulse, Pat.Clamp(level + vel + acc + RAND(5) - 2, 20, 120))
+        END;
+        WAIT(pulse)
+      END;
+      IF phasing & (r MOD 2 = 1) THEN INC(shift) END
+    END;
+    IF id = 1 THEN len1 := 0 END;
+    rest := Pat.Weighted([0, 1, 2, 4, 8], [6, 4, 3, 2, 1]) * (4 - density);
+    IF Pat.Odds(0.12) THEN rest := rest + 16 END;  // a player drops out for a while
+    WAIT(rest * 4n)
+  END
+END Player;
+
+PROCESS Conductor;
+VAR beat, hold: INTEGER;
+BEGIN
+  beat := 0;
+  WHILE beat < total - 24 DO
+    hold := 4 * Pat.Weighted([2, 3, 4, 5, 6], [2, 4, 3, 2, 1]);
+    WAIT(hold * 4n); beat := beat + hold;
+    root := (root + Pat.Weighted([7, 5, 2, 10, 0, 6], [10, 7, 3, 2, 2, 1])) MOD 12;
+    scale := Pat.Scale(48 + root, Pat.Mode("minor"));
+    IF Pat.Odds(0.5) THEN level := Pat.Clamp(level + Pat.Weighted([-12, -6, 6, 12], [2, 3, 3, 2]), 44, 76) END;
+    IF Pat.Odds(0.4) THEN density := Pat.Weighted([1, 2, 3], [2, 3, 2]) END
+  END;
+  ending := TRUE
+END Conductor;
+
+BEGIN
+  TEMPO(144);
+  m1 := HIRE("Marimba", "Marimba 1"); m2 := HIRE("Marimba", "Marimba 2");
+  m3 := HIRE("Marimba", "Marimba 3"); m4 := HIRE("Marimba", "Marimba 4");
+  root := 0; scale := Pat.Scale(48, Pat.Mode("minor"));
+  level := 60; density := 2; len1 := 0; ending := FALSE;
+  WITH vnoise = 0.33, tnoise = 20, lnoise = 300 DO
+    PAR
+      Conductor
+    | WITH part = m4 DO Player(4, -7, 1, -2, 0) END
+    | WITH part = m3 DO Player(3, 0, 8, 0, 8) END
+    | WITH part = m2 DO Player(2, 5, 13, 2, 16) END
+    | WITH part = m1 DO Player(1, 9, 17, 4, 24) END
+    END;
+    WAIT(2n);
+    PAR
+      WITH part = m4 DO NOTE(Pat.Degree(scale, -7), 1n, 70) END
+    | WITH part = m3 DO NOTE(Pat.Degree(scale, 4), 1n, 60) END
+    | WITH part = m2 DO NOTE(Pat.Degree(scale, 9), 1n, 58) END
+    | WITH part = m1 DO NOTE(Pat.Degree(scale, 14), 1n, 56) END
+    END
+  END;
+  WAIT(1n*3);
+END MarimbaJazz.

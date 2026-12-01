@@ -1,5 +1,5 @@
 MODULE Phases;
-(* Interpretation of Steve Reich's Phases piano piece, as seen in Common Music (reich.sal) *)
+(* Interpretation of Steve Reich's Phases piano piece, migrated from Common Music (reich.sal) *)
 
 VAR cue: SIGNAL; bar: SIGNAL OF INTEGER; piano, vibes: VOICE;
 

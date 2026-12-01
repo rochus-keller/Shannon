@@ -1,0 +1,116 @@
+MODULE Phase;
+
+(* (c) 2026 Rochus Keller, me@rochus-keller.ch.
+   Interlocking study for two pianos, in the manner of Steve Reich's phase and substitution pieces, 
+   which he developed after studying Balinese gamelan.
+   A twelve-sixteenth pattern on a hexatonic field is built up note by note in piano 1 (substitution of beats for rests).
+   Piano 2 then enters in unison and moves ahead one sixteenth at a time, so the two pianos pass through all twelve phase relations;
+   at each one a resulting pattern appears for a while in the upper octave.
+   In the third part piano 2 plays the complement of piano 1's pattern, so the two interlock like polos and sangsih;
+   the register widens, the pattern is rebuilt in two more transpositions (a fifth up, then a tone down),
+   and the piece ends by subtracting notes again. Works best with seed = 1111.
+*)
+
+IMPORT Pat;
+
+CONST slots = 12;
+
+VAR field, pattern, hits, roots: ARRAY OF INTEGER;
+    piano1, piano2: VOICE;
+    n, shift, root: INTEGER;
+
+PROCEDURE NewPattern(root: INTEGER);
+(* eight of the twelve slots are struck; the pitches walk the field with a preference for steps *)
+VAR i, d, n: INTEGER; on: ARRAY OF INTEGER;
+BEGIN
+  field := Pat.Scale(root, [0, 2, 4, 7, 9, 11]);
+  NEW(pattern, slots); NEW(hits, slots);
+  NEW(on, slots);
+  FOR i := 0 TO slots - 1 DO IF i < 8 THEN on[i] := 1 ELSE on[i] := 0 END END;
+  on := Pat.Shuffle(on); on[0] := 1;
+  d := 0; n := 0;
+  FOR i := 0 TO slots - 1 DO
+    hits[i] := on[i];
+    d := Pat.Clamp(d + Pat.Weighted([-2, -1, 1, 2], [1, 3, 3, 1]), 0, 7);
+    pattern[i] := Pat.Degree(field, d)
+  END
+END NewPattern;
+
+PROCESS Play(times, count, shift, oct, vel: INTEGER; complement: BOOLEAN);
+(* count cycles of the pattern, only the first 'count' struck slots sound; shift rotates the start *)
+VAR t, i, k, seen: INTEGER;
+BEGIN
+  FOR t := 0 TO times - 1 DO
+    seen := 0;
+    FOR i := 0 TO slots - 1 DO
+      k := (i + shift) MOD slots;
+      IF hits[k] = 1 THEN INC(seen) END;
+      IF (~complement & (hits[k] = 1) & (seen <= count)) OR (complement & (hits[k] = 0)) THEN
+        NOTE(pattern[k] + 12 * oct, 16n, vel + 6 * (1 - (i MOD 2)) + 8 * (1 - MIN(1, i)))
+      END;
+      WAIT(16n)
+    END
+  END
+END Play;
+
+PROCESS Resulting(times, shift: INTEGER);
+(* the resulting pattern of the current phase relation: slots where both pianos sound, an octave up *)
+VAR t, i, k: INTEGER;
+BEGIN
+  WAIT(16n * slots * 2);
+  FOR t := 0 TO times - 3 DO
+    FOR i := 0 TO slots - 1 DO
+      k := (i + shift) MOD slots;
+      IF (hits[i] = 1) & (hits[k] = 1) & (pattern[i] # pattern[k]) THEN
+        NOTE(MAX(pattern[i], pattern[k]) + 12, 16n, 50)
+      END;
+      WAIT(16n)
+    END
+  END
+END Resulting;
+
+BEGIN
+  TEMPO(152);
+  piano1 := HIRE("Acoustic Grand Piano", "Piano 1"); piano2 := HIRE("Acoustic Grand Piano", "Piano 2");
+  roots := [62, 67, 60];
+  NewPattern(62);
+  WITH vnoise = 0.33, tnoise = 20, lnoise = 300 DO
+    (* part 1: build-up in piano 1 *)
+    PRINT("Part 1");
+    // FOR n := 1 TO 8 DO WITH part = piano1 DO Play(6, n, 0, 0, 72, FALSE) END END;
+    (* part 2: piano 2 phases ahead through all twelve positions *)
+    PRINT("Part 2");
+    FOR shift := 0 TO slots - 1 DO
+      PAR
+      | WITH part = piano1 DO Play(10, 8, 0, 0, 72, FALSE) END
+      | WITH part = piano2 DO Play(10, 8, shift, 0, 68, FALSE) END
+      | WITH part = piano1 DO Resulting(10, shift) END
+      END
+    END;
+    (* part 3: the complement, in three transpositions and widening register *)
+    PRINT("Part 3");
+    FOR root := 0 TO 2 DO
+      NewPattern(roots[root]);
+      PAR
+      | WITH part = piano1 DO Play(12, 8, 0, -root, 74, FALSE) END
+      | WITH part = piano2 DO Play(12, 8, 0, root, 70, TRUE) END
+      END;
+      PAR
+      | WITH part = piano1 DO Play(8, 8, 0, -root, 74, FALSE) END
+      | WITH part = piano2 DO Play(8, 8, 0, root, 70, TRUE) END
+      | WITH part = piano2 DO Play(8, 8, 6, MIN(1 + root, 2), 56, FALSE) END
+      END
+    END;
+    (* part 4: subtraction *)
+    PRINT("Part 4");
+    FOR n := 7 TO 1 BY -1 DO
+      PAR
+        WITH part = piano1 DO Play(4, n, 0, 0, 70, FALSE) END
+      | WITH part = piano2 DO Play(4, n, 6, 1, 60, FALSE) END
+      END
+    END
+  END;
+  PRINT("Fine");
+  WITH part = piano1 DO NOTE(pattern[0], 1n, 70); NOTE(pattern[0] - 12, 1n, 60) END;
+  WAIT(1n*4)
+END Phase.

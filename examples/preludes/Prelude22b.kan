@@ -1,0 +1,61 @@
+MODULE Prelude22b;
+
+(* (c) 2026 Rochus Keller, me@rochus-keller.ch.
+   Like Prelude22a.
+   Here the weights, lifetimes, rest rates and section transitions are measured on the transcription.
+*)
+   
+IMPORT Pat, Lib := PreludeLib;
+
+CONST minutes = 8;
+
+VAR mode, scale: ARRAY OF INTEGER;
+    key, lo, hi: INTEGER;
+    piano: VOICE; fine: SIGNAL;
+
+PROCESS Sections;
+(* the section states follow the transcription: key steps by fifths with the measured weights, and
+   first-order Markov chains over the loudness terraces (below 45, 60, 75, 90, louder) and the register
+   centres (54, 66, 78) with the transition counts of the 132 sections of the original *)
+VAR secs, pulses, step, r: INTEGER; soft, softOn: BOOLEAN; terrace, register: PROCEDURE(): INTEGER;
+BEGIN
+  secs := 0; softOn := FALSE;
+  terrace := Pat.Markov([0, 1, 2, 3, 4],
+    [[2, 3, 3, 4, 2], [4, 7, 7, 10, 3], [2, 11, 11, 12, 0], [5, 8, 13, 16, 1], [1, 2, 2, 1, 1]], 2);
+  register := Pat.Markov([54, 66, 78], [[1, 5, 0], [4, 27, 20], [1, 19, 54]], 1);
+  WHILE secs < minutes * 60 DO
+    step := Pat.Weighted([-4, -3, -2, -1, 0, 1, 2, 3, 4], [6, 11, 7, 16, 46, 14, 13, 8, 7]);
+    IF step # 0 THEN
+      key := (key + 7 * step) MOD 12;
+      scale := Pat.Scale(key, mode);
+      IF Pat.Odds(0.5) THEN PEDAL(FALSE); PEDAL(TRUE) END // lift the pedal at some key changes
+    END;
+    r := register();
+    lo := r - 12 - RAND(6); hi := r + 12 + RAND(7); // windows of 24 to 36 semitones
+    Lib.pool := Pat.Pool(Pat.Scale(key, mode), lo, hi);
+    Lib.level := MIN(100, 30 + 15 * terrace() + RAND(15));
+    Lib.target := 5 + RAND(3);
+    IF Pat.Odds(0.3) THEN Lib.ornament := 40 ELSE Lib.ornament := 8 END;
+    soft := Lib.level < 48;
+    IF soft # softOn THEN SOFT(soft); softOn := soft END;
+    pulses := FLOOR((8.0 + Pat.Expon(7.5)) / 0.1875);
+    WAIT(pulses * Lib.pulse);
+    secs := NOW() DIV 2n  // a half note is one second at 80 bpm
+  END;
+  EMIT(fine)
+END Sections;
+
+BEGIN
+  TEMPO(80);
+  mode := Pat.Mode("major");
+  key := 9; lo := 56; hi := 88;
+  Lib.level := 60; Lib.target := 5; Lib.running := 0; Lib.ornament := 8;
+  Lib.periods := [8, 30, 32, 30]; Lib.cellTwo := 0.35; Lib.stacc := -1;
+  Lib.lenMin := 4.0; Lib.lenMean := 7.0; Lib.skipMin := 15;
+  piano := HIRE("Acoustic Grand Piano", "Klavier");
+  WITH part = piano DO
+    PEDAL(TRUE);
+    PAR Sections | Lib.Spawner | Lib.Ornament UNTIL fine END;
+    PEDAL(FALSE); SOFT(FALSE)
+  END
+END Prelude22b.

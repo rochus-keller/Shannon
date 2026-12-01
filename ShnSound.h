@@ -56,6 +56,8 @@ namespace Shn
         void write(QSettings&, bool writeExportGainDb = true) const;
         static SoundSettings global();
         void saveGlobal() const;
+        void applyReverbTo(Synth*) const;
+        void applyReverbTo(SynthSet*) const;
         void applyTo(Synth*) const; // master and reverb
         void applyTo(SynthSet*) const;
         Strip strip(const QString& voice) const { return strips.value(voice); }

@@ -1,15 +1,17 @@
 module Preludes2
-(* A piano passage in the manner of Matsumoto's Preludes, Book 2 No. 2:
-   right hand from three cycles of coprime length (degree 5, rhythm 7, velocity 3),
+
+(* 2026 Rochus Keller, me@rochus-keller.ch.
+   A piano passage with right hand from three cycles of coprime length (degree 5, rhythm 7, velocity 3),
    a Euclidean left hand, slow mutation of the degree cycle, a pedal process,
-   and a dynamic curve shared by both hands. *)
+   and a dynamic curve shared by both hands. 
+*)
 
 import Pat
 
 var
   scale: array of integer    // D mixolydian
   degrees: array of integer  // mutated while playing
-  swell: integer             // velocity offset written by Dynamics
+  swell: integer         // velocity offset written by Dynamics
 
 process RightHand
 var degree, rhythm, vel: procedure(): integer d: integer

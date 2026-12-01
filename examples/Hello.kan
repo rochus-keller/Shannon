@@ -1,4 +1,3 @@
-// check lower-case syntax without semicolons plus line comments
 module Hello
   var lead: voice
 begin

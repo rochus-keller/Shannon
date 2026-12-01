@@ -1,5 +1,9 @@
 MODULE Phrases;
-(* phrases as material *)
+
+(* 2026 Rochus Keller, me@rochus-keller.ch.
+   Phrases as material, test of Phr library.
+*)
+ 
 IMPORT Phr;
 
 CONST theme = {o4 g8 a b >c d4 c8 b a2};

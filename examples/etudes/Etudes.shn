@@ -1,8 +1,14 @@
-(* converted from etudes.shnpro *)
 seed: 1111
-modules: "Jazz.kan"
+modules: 
+  "Jazz.kan",
+  "Ligeti.kan",
+  "BachInvention.kan",
+  "BachPrelude.kan"
+  
 fonts: "/usr/share/sounds/sf2/FluidR3_GM.sf2",
   "/home/me/Downloads/Chateau Grand Lite-v1.0.sf2"
+room: 0.80  damp: 0.36  wet: 0.25  width: 0.70
+exportGain: -7.0
 lookahead: 250
 
 voice "Acoustic Bass"

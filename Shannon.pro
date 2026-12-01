@@ -10,18 +10,19 @@ DEFINES += _LJTOOLS_DONT_CREATE_TAIL_CALLS
 
 SOURCES += \
     ShnMain.cpp \
+    ShnEventQueue.cpp \
+    ShnReverb.cpp \
+    ShnSynth.cpp \
     ShnVorbis.c \
+    ShnRenderer.cpp \
     ShnAudioOut.cpp \
     ShnMiniaudio.c \
     ShnMidiOut.cpp \
+    ShnSound.cpp \
     ShnSmfWriter.cpp \
     ShnWavWriter.cpp \
     ShnSequencer.cpp \
-    ShnEventQueue.cpp \
     ShnProject.cpp \
-    ShnSynth.cpp \
-    ShnSound.cpp \
-    ShnRenderer.cpp \
     KanToken.cpp \
     KanTokenType.cpp \
     KanLexer.cpp \
@@ -38,16 +39,18 @@ SOURCES += \
 
 HEADERS += \
     ShnEvent.h \
+    ShnEventQueue.h \
+    ShnReverb.h \
+    ShnSynth.h \
+    ShnRenderer.h \
     ShnAudioOut.h \
     ShnMidiOut.h \
+    ShnSound.h \
     ShnSmfWriter.h \
     ShnWavWriter.h \
     ShnSequencer.h \
-    ShnEventQueue.h \
     ShnProject.h \
-    ShnSynth.h \
-    ShnSound.h \
-    ShnRenderer.h \
+    ShnReader.h \
     KanRowCol.h \
     KanValidator2.h \
     KanLjbcGen.h \
@@ -59,6 +62,7 @@ HEADERS += \
     KanToken.h \
     ../LjTools/Engine3.h \
     ../LjTools/LuaJitHelper.h \
+    Version.h
 
 RESOURCES += Shannon.qrc
 

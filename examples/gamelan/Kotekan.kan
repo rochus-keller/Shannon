@@ -1,0 +1,124 @@
+MODULE Kotekan;
+
+(* (c) 2026 Rochus Keller, me@rochus-keller.ch.
+   Kotekan study for two pianos, after the gong kebyar practice of Bali. A gong cycle of 16 beats carries a core melody (pokok) in quarter notes,
+   doubled two octaves down on every second beat (jegogan), with the gong on beat 16 and the kempur on beat 8.
+   Over it the two pianos interlock in sixteenths: piano 1 plays the polos, piano 2 the sangsih, and together they fill every sixteenth.
+   Three kotekan styles alternate by section: norot (pokok tone against its upper neighbour), nyog cag (plain alternation) and empat,
+   where a four-tone cell is split between the parts and a few slots are struck by both.
+   Each section ends with an angsel, a one-beat break and a unison accent, and the piece closes on the gong.
+   The scale is the five-tone pelog selisir approximated on the keyboard as E F G B C.
+*)
+
+IMPORT Pat;
+
+CONST beats = 16; sections = 40;
+
+VAR pelog, pokok, polosMask, sangsihMask, polosDeg, sangsihDeg: ARRAY OF INTEGER;
+    style, level, section: INTEGER;
+    piano1, piano2: VOICE; next, fine: SIGNAL;
+
+PROCEDURE Tone(deg, oct: INTEGER): INTEGER;
+BEGIN RETURN Pat.Degree(pelog, deg + 5 * oct) END Tone;
+
+PROCEDURE NewPokok;
+(* a walk on the five tones that returns to the gong tone on the last beat *)
+VAR i, d: INTEGER;
+BEGIN
+  NEW(pokok, beats);
+  d := Pat.Between(0, 5);
+  FOR i := 0 TO beats - 1 DO
+    pokok[i] := d;
+    IF i >= beats - 2 THEN d := 0
+    ELSE d := Pat.Clamp(d + Pat.Weighted([-2, -1, 0, 1, 2], [1, 5, 2, 5, 1]), -2, 6) END
+  END;
+  pokok[beats - 1] := 0
+END NewPokok;
+
+PROCEDURE NewCell;
+(* eight sixteenths (two beats); mask 1 = struck. In empat style a slot may belong to both parts *)
+VAR i, who: INTEGER;
+BEGIN
+  NEW(polosMask, 8); NEW(sangsihMask, 8); NEW(polosDeg, 8); NEW(sangsihDeg, 8);
+  FOR i := 0 TO 7 DO
+    IF style = 0 THEN // norot: polos holds the pokok tone, sangsih the neighbour, both on the beat
+      polosMask[i] := 1 - (i MOD 2); sangsihMask[i] := i MOD 2;
+      IF i MOD 4 = 0 THEN sangsihMask[i] := 1 END;
+      polosDeg[i] := 0; sangsihDeg[i] := 1
+    ELSIF style = 1 THEN // nyog cag: strict alternation, the pitches climb and fall
+      polosMask[i] := i MOD 2; sangsihMask[i] := 1 - (i MOD 2);
+      polosDeg[i] := Pat.Arch(i, 8, 2); sangsihDeg[i] := 1 + Pat.Arch(i, 8, 2)
+    ELSE // empat: a four-tone cell, slots shared now and then
+      who := Pat.Weighted([0, 1, 2], [4, 4, 2]);
+      polosMask[i] := 0; sangsihMask[i] := 0;
+      IF who # 1 THEN polosMask[i] := 1 END;
+      IF who # 0 THEN sangsihMask[i] := 1 END;
+      polosDeg[i] := RAND(2); sangsihDeg[i] := 2 + RAND(2)
+    END
+  END
+END NewCell;
+
+PROCESS Pokok;
+VAR i: INTEGER;
+BEGIN
+  FOR i := 0 TO beats - 1 DO
+    NOTE(Tone(pokok[i], -1), 4n, level - 10);
+    IF i MOD 2 = 1 THEN NOTE(Tone(pokok[i], -2), 2n, level - 5) END;
+    IF i = beats - 1 THEN NOTE(Tone(0, -3), 1n, level + 10)
+    ELSIF i = beats DIV 2 - 1 THEN NOTE(Tone(4, -3), 1n, level) END;
+    WAIT(4n)
+  END
+END Pokok;
+
+PROCESS Part(mask, deg: ARRAY OF INTEGER; oct, side: INTEGER);
+(* one interlocking part over the whole cycle; side -1 = polos, +1 = sangsih *)
+VAR i, k, p, v: INTEGER;
+BEGIN
+  FOR i := 0 TO beats - 1 DO
+    FOR k := 0 TO 3 DO
+      IF mask[(4 * i + k) MOD 8] = 1 THEN
+        p := Tone(pokok[i] + deg[(4 * i + k) MOD 8], oct);
+        v := level + 8 * (1 - k MOD 2) + side * 2;
+        IF (style = 2) & (mask[(4 * i + k) MOD 8] = 1) & (polosMask[(4 * i + k) MOD 8] +
+           sangsihMask[(4 * i + k) MOD 8] = 2) THEN v := v + 6 END;
+        NOTE(p, 16n, v);
+        IF Pat.Odds(0.3) THEN NOTE(p + 12, 16n, v - 20) END // the high octave of the reyong
+      END;
+      WAIT(16n)
+    END
+  END
+END Part;
+
+PROCESS Angsel;
+(* one beat of silence, then a unison accent on the beat after *)
+BEGIN
+  WAIT(4n);
+  WITH loud = -25 DO
+    NOTE(Tone(0, -3), 2n, 110); NOTE(Tone(0, -1), 4n, 105); NOTE(Tone(0, 0), 4n, 100); NOTE(Tone(0, 1), 4n, 100);
+  END;
+  WAIT(4n)
+END Angsel;
+
+BEGIN
+  TEMPO(112);
+  pelog := [64, 65, 67, 71, 72];
+  piano1 := HIRE("Acoustic Grand Piano", "Piano 1"); piano2 := HIRE("Acoustic Grand Piano", "Piano 2");
+  level := 70;
+  FOR section := 0 TO sections - 1 DO
+    style := section MOD 3;
+    level := Pat.Clamp(level + Pat.Weighted([-15, -5, 5, 15], [2, 3, 3, 2]), 55, 90);
+    NewPokok; NewCell;
+    WITH part = piano1, vnoise = 0.33, tnoise = 20, lnoise = 300 DO
+      PAR
+        Pokok
+      | Part(polosMask, polosDeg, 1, -1)
+      | WITH part = piano2 DO Part(sangsihMask, sangsihDeg, 1, 1) END
+      END
+    END;
+    IF section MOD 2 = 1 THEN
+      PAR WITH part = piano1 DO Angsel END | WITH part = piano2, loud = -6 DO Angsel END END
+    END
+  END;
+  WITH part = piano1 DO NOTE(Tone(0, -3), 1n, 100); NOTE(Tone(0, -1), 1n, 90) END;
+  WAIT(1n * 2)
+END Kotekan.

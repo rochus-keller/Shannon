@@ -1,0 +1,142 @@
+MODULE PreludeLib;
+
+(* (c) 2026 Rochus Keller, me@rochus-keller.ch. 
+   Common mechanism of the Prelude22 etudes. The variants differ in Sections and the values they set here.
+*)
+   
+IMPORT Pat;
+
+CONST pulse* = 16n;
+
+VAR pool*: ARRAY OF INTEGER;
+    // stacc is percent staccato; negative selects Pat.Odds(0.5), as in Prelude22a/b
+    level*, running*, target*, ornament*, stacc*, skipMin*: INTEGER;
+    periods*: ARRAY OF INTEGER;
+    // cellTwo is the share of two-pitch cells for periods 2..4; negative means 1 + RAND(2), as in Prelude22a
+    cellTwo*, lenMin*, lenMean*: REAL;
+
+    filter*: BOOLEAN;
+    maxNotes*: INTEGER;
+    dissonanceDrop*, taleaShare*: REAL;
+    hitP, hitV, hitD: ARRAY 32 OF INTEGER;
+    hits: INTEGER;
+
+PROCEDURE Strike(p, d, v: INTEGER);
+VAR i, same: INTEGER; dissonant: BOOLEAN;
+BEGIN
+  same := -1; dissonant := FALSE;
+  FOR i := 0 TO hits - 1 DO
+    IF hitP[i] = p THEN same := i END;
+    IF (ABS(p - hitP[i]) = 4) OR (ABS(p - hitP[i]) = 6) THEN dissonant := TRUE END
+  END;
+  IF same >= 0 THEN
+    IF v > hitV[same] THEN hitV[same] := v; hitD[same] := d END
+  ELSIF (hits < LEN(hitP)) & ~(dissonant & Pat.Odds(dissonanceDrop)) THEN
+    hitP[hits] := p; hitV[hits] := v; hitD[hits] := d; INC(hits)
+  END
+END Strike;
+
+PROCEDURE Play(p, d, v: INTEGER);
+BEGIN
+  IF filter THEN Strike(p, d, v) ELSE NOTE(p, d, v) END
+END Play;
+
+PROCESS Layer*(period, leng, vel, dur, skip: INTEGER; cell: ARRAY OF INTEGER);
+VAR i, j: INTEGER;
+BEGIN
+  j := 0;
+  FOR i := 1 TO leng DO
+    IF (i MOD period = 0) THEN
+      IF RAND(100) >= skip THEN Play(cell[j MOD LEN(cell)], dur, vel) END;
+      INC(j);
+      IF RAND(100) < 3 THEN WAIT(pulse) END // a slip of one pulse now and then
+    END;
+    WAIT(pulse)
+  END;
+  DEC(running)
+END Layer;
+
+PROCESS Ornament*;
+BEGIN
+  LOOP
+    IF RAND(1000) < ornament THEN Play(MIN(107, pool[LEN(pool) - 1 - RAND(3)] + 12), pulse, level + 10) END;
+    WAIT(pulse)
+  END
+END Ornament;
+
+PROCESS Flusher*;
+VAR i, k, best: INTEGER;
+BEGIN
+  WAIT(1);
+  LOOP
+    FOR k := 1 TO MIN(hits, maxNotes) DO
+      best := 0;
+      FOR i := 1 TO hits - 1 DO
+        IF (hitV[i] > hitV[best]) OR ((hitV[i] = hitV[best]) & (hitP[i] < hitP[best])) THEN best := i END
+      END;
+      NOTE(hitP[best], hitD[best], hitV[best]); hitV[best] := -1
+    END;
+    hits := 0;
+    WAIT(pulse)
+  END
+END Flusher;
+
+PROCESS TaleaLayer(leng, vel, dur, skip: INTEGER; cell, talea: ARRAY OF INTEGER);
+VAR j, t, step: INTEGER;
+BEGIN
+  j := 0; t := 0;
+  WHILE t < leng DO
+    IF RAND(100) >= skip THEN Play(cell[j MOD LEN(cell)], dur, vel) END;
+    step := talea[j MOD LEN(talea)];
+    WAIT(step * pulse);
+    t := t + step;
+    INC(j)
+  END;
+  DEC(running)
+END TaleaLayer;
+
+PROCESS Spawner*;
+VAR period, n, i, dur, leng, skip, base, vel: INTEGER; cell, talea: ARRAY OF INTEGER;
+BEGIN
+  LOOP
+    IF running < target THEN
+      IF (taleaShare > 0.0) & Pat.Odds(taleaShare) THEN
+        n := Pat.Weighted([2, 3, 4], [65, 30, 5]);
+        NEW(cell, n); NEW(talea, n);
+        base := RAND(MAX(1, LEN(pool) - 7));
+        FOR i := 0 TO n - 1 DO cell[i] := pool[base + RAND(MIN(8, LEN(pool) - base))] END;
+        IF Pat.Odds(0.15) THEN cell[0] := MIN(107, cell[0] + 12) END;
+        FOR i := 0 TO n - 1 DO talea[i] := 1 + RAND(3) END;
+        IF stacc < 0 THEN
+          IF Pat.Odds(0.5) THEN dur := pulse ELSE dur := pulse DIV 3 END
+        ELSIF RAND(100) < stacc THEN dur := pulse DIV 3 ELSE dur := pulse END;
+        leng := FLOOR((lenMin + Pat.Expon(lenMean)) / 0.1875);
+        skip := skipMin + RAND(25);
+        vel := level + Pat.Between(-8, 9);
+        INC(running);
+        START TaleaLayer(leng, vel, dur, skip, cell, talea)
+      ELSE
+        period := Pat.Weighted([1, 2, 3, 4], periods);
+        IF period = 1 THEN n := 2 + RAND(2)
+        ELSIF cellTwo < 0.0 THEN n := 1 + RAND(2)
+        ELSIF Pat.Odds(cellTwo) THEN n := 2 ELSE n := 1 END;
+        NEW(cell, n);
+        base := RAND(MAX(1, LEN(pool) - 7));  // the cell lives within one octave of the pool
+        FOR i := 0 TO n - 1 DO cell[i] := pool[base + RAND(MIN(8, LEN(pool) - base))] END;
+        IF Pat.Odds(0.15) THEN cell[0] := MIN(107, cell[0] + 12) END;
+        IF stacc < 0 THEN
+          IF Pat.Odds(0.5) THEN dur := pulse ELSE dur := pulse DIV 3 END
+        ELSIF RAND(100) < stacc THEN dur := pulse DIV 3 ELSE dur := pulse END;
+        leng := FLOOR((lenMin + Pat.Expon(lenMean)) / 0.1875);
+        skip := skipMin + RAND(25);
+        INC(running);
+        START Layer(period, leng, level + Pat.Between(-8, 9), dur, skip, cell)
+      END
+    END;
+    WAIT(pulse)
+  END
+END Spawner;
+
+BEGIN
+  filter := FALSE; maxNotes := 5; dissonanceDrop := 0.5; taleaShare := 0.0
+END PreludeLib.

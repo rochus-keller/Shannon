@@ -1,0 +1,243 @@
+MODULE BachPrelude;
+
+(* 2026 Rochus Keller, me@rochus-keller.ch.
+   This is a figuration prelude in the manner of J. S. Bach (Well-Tempered Clavier I, Nos. 1 and 2; the arpeggio preludes of the cello suites). 
+   A four-voice chorale progression is drawn from a Markov chain over the scale degrees and led with the rules of the chorales:
+   nearest chord tone per voice, no parallel fifths or octaves, every triad with its third, suspensions in the soprano that resolve down by step.
+   The progression is never heard as chords: a figure runs through the five pitches of each voicing in sixteenths at 80 bpm, as in WTC I/1.
+   Sections choose the figure, modulate by the circle of fifths or to the relative key, insert a descending-fifths sequence with sevenths,
+   and at the end a dominant pedal point leads into the cadence with a trill and the final chord.
+*)
+
+IMPORT Pat;
+
+CONST minutes = 4; pulse = 16n; bar = 16;  // pulses per bar; one bar lasts 3 s 
+
+VAR key, minor: INTEGER;     // tonic pitch class; minor = 1 in the minor mode
+    mode: ARRAY OF INTEGER;
+    lo, hi: ARRAY OF INTEGER;   // ranges of bass, tenor, alto, soprano 
+    prev, cur: ARRAY OF INTEGER;  // the previous and the sounding voicing, B T A S 
+    tones: ARRAY OF INTEGER;   // pitch classes of the sounding chord
+    set: ARRAY OF INTEGER;     // the five pitches the figure runs through 
+    pattern: ARRAY OF INTEGER;    // indices into set, one per pulse of a half bar
+    figures: ARRAY OF ARRAY OF INTEGER;
+    chord: PROCEDURE(): INTEGER;   // the stream of scale degrees
+    rate, vel, pedal, cad, sustain, unfixed: INTEGER;
+    sev: REAL;
+    fine: SIGNAL; piano: VOICE;
+
+PROCEDURE Pc(deg: INTEGER; dom: BOOLEAN): INTEGER;
+(* pitch class of scale degree deg; in minor the seventh degree is raised in the dominant chords *)
+VAR p: INTEGER;
+BEGIN
+  p := key + mode[deg MOD 7];
+  IF dom & (minor = 1) & (deg MOD 7 = 6) THEN INC(p) END
+RETURN p MOD 12 END Pc;
+
+PROCEDURE Tones(deg: INTEGER; seventh: BOOLEAN): ARRAY OF INTEGER;
+VAR t: ARRAY OF INTEGER; dom: BOOLEAN;
+BEGIN
+  dom := (deg = 4) OR (deg = 6);
+  IF seventh THEN NEW(t, 4) ELSE NEW(t, 3) END;
+  t[0] := Pc(deg, dom); t[1] := Pc(deg + 2, dom); t[2] := Pc(deg + 4, dom);
+  IF seventh THEN t[3] := Pc(deg + 6, dom) END
+RETURN t END Tones;
+
+PROCEDURE Nearest(from, lo, hi, skip: INTEGER; t: ARRAY OF INTEGER): INTEGER;
+(* the chord tone nearest to from inside lo..hi; skip = 1 gives the second nearest *)
+VAR d, p, best, n: INTEGER;
+BEGIN
+  best := from; n := -1;
+  FOR d := 0 TO 11 DO
+    p := from + d;
+    IF (p <= hi) & Pat.PcIn(p, t) THEN INC(n); IF n <= skip THEN best := p END END;
+    p := from - d;
+    IF (d > 0) & (p >= lo) & Pat.PcIn(p, t) THEN INC(n); IF n <= skip THEN best := p END END
+  END
+RETURN best END Nearest;
+
+PROCEDURE Parallel(i, j: INTEGER): BOOLEAN;
+(* voices i < j move in parallel octaves or fifths *)
+VAR a, b: INTEGER;
+BEGIN
+  a := (prev[j] - prev[i]) MOD 12; b := (cur[j] - cur[i]) MOD 12
+RETURN (cur[i] # prev[i]) & (a = b) & ((a = 0) OR (a = 7)) END Parallel;
+
+PROCEDURE Doubled(i: INTEGER): BOOLEAN;
+VAR j: INTEGER; r: BOOLEAN;
+BEGIN
+  r := FALSE;
+  FOR j := 0 TO 3 DO IF (j # i) & ((cur[j] - cur[i]) MOD 12 = 0) THEN r := TRUE END END
+RETURN r END Doubled;
+
+PROCEDURE Lead(deg, inv: INTEGER; seventh: BOOLEAN);
+(* the voicing of the chord deg (0..6) with the inv-th tone in the bass, led from the previous voicing *)
+VAR i, j, k: INTEGER; third: BOOLEAN;
+BEGIN
+  tones := Tones(deg, seventh);
+  FOR i := 0 TO 3 DO prev[i] := cur[i] END;
+  IF pedal >= 0 THEN cur[0] := pedal
+  ELSE cur[0] := Nearest(prev[0], lo[0], hi[0], 0, [tones[inv]]) END;
+  FOR i := 1 TO 3 DO cur[i] := Nearest(prev[i], lo[i], hi[i], 0, tones) END;
+  FOR k := 0 TO 2 DO    // repair parallels by moving the upper voice to the next tone
+    FOR i := 0 TO 2 DO
+      FOR j := i + 1 TO 3 DO
+        IF Parallel(i, j) THEN cur[j] := Nearest(prev[j], lo[j], hi[j], k + 1, tones) END
+      END
+    END
+  END;
+  third := FALSE;
+  FOR i := 0 TO 3 DO IF (cur[i] - tones[1]) MOD 12 = 0 THEN third := TRUE END END;
+  IF ~third THEN   // the triad needs its third: give it to a doubling voice
+    i := 3;
+    WHILE (i > 0) & ~Doubled(i) DO DEC(i) END;
+    IF i > 0 THEN cur[i] := Nearest(prev[i], lo[i], hi[i], 0, [tones[1]]) END
+  END;
+  FOR i := 1 TO 3 DO   // keep the voices in order
+    IF cur[i] <= cur[i - 1] THEN cur[i] := Nearest(cur[i - 1] + 1, cur[i - 1] + 1, hi[i], 0, tones) END
+  END;
+  FOR i := 0 TO 2 DO FOR j := i + 1 TO 3 DO IF Parallel(i, j) THEN INC(unfixed) END END END
+END Lead;
+
+PROCEDURE Set();
+(* the figure's five pitches: the voicing and the chord tone above the soprano *)
+BEGIN
+  set := [cur[0], cur[1], cur[2], cur[3], Nearest(cur[3] + 2, cur[3] + 1, 96, 0, tones)]
+END Set;
+
+PROCEDURE Step(p, dir: INTEGER): INTEGER;
+(* the scale step above (dir = 1) or below (dir = -1) p *)
+VAR q: INTEGER;
+BEGIN
+  q := p + dir;
+  WHILE ~Pat.PcIn(q, Pat.Scale(key, mode)) DO q := q + dir END
+RETURN q END Step;
+
+PROCESS Harmony;
+VAR deg, inv, susp: INTEGER; seventh: BOOLEAN;
+BEGIN
+  LOOP
+    IF sustain = 0 THEN
+      deg := chord();
+      inv := Pat.Weighted([0, 1], [65, 35]);   // root position or sixth chord
+      IF deg = 6 THEN inv := 1 END;    // the diminished triad stands on its third
+      seventh := ((deg = 4) OR (deg = 1) OR (sev > 0.5)) & Pat.Odds(sev);
+      IF cad = 1 THEN inv := 0; IF deg = 1 THEN inv := 1 END; seventh := deg = 4 END;
+      Lead(deg, inv, seventh);
+      susp := -1;    // a suspension: the soprano holds its step above
+      IF (pedal < 0) & Pat.Odds(0.3) & (prev[3] - cur[3] >= 1) & (prev[3] - cur[3] <= 2) THEN
+        susp := cur[3]; cur[3] := prev[3]
+      END;
+      Set();
+      WAIT(rate DIV 2 * pulse);
+      IF susp >= 0 THEN cur[3] := susp; Set() END;
+      WAIT(rate DIV 2 * pulse)
+    ELSE
+      WAIT(pulse)
+    END
+  END
+END Harmony;
+
+PROCESS Figure;
+VAR i, k, acc, upper: INTEGER;
+BEGIN
+  i := 0;
+  LOOP
+    IF sustain = 0 THEN
+      acc := 0;
+      IF i MOD 8 = 0 THEN acc := 8 ELSIF i MOD 4 = 0 THEN acc := 3 END; // the beat
+      NOTE(set[pattern[i MOD 8]], pulse, vel + acc);
+      WAIT(pulse); INC(i)
+    ELSIF sustain = 1 THEN       // the held dominant with a trill in the soprano
+      FOR k := 0 TO 2 DO NOTE(cur[k], bar * pulse, vel) END;
+      upper := Step(cur[3], 1);
+      FOR k := 1 TO 14 DO
+        NOTE(upper, 32n, vel); WAIT(32n); NOTE(cur[3], 32n, vel); WAIT(32n)
+      END;
+      NOTE(upper, 16n, vel); WAIT(16n); NOTE(Step(cur[3], -1), 16n, vel); WAIT(16n);
+      sustain := 2
+    ELSE
+      WAIT(pulse)
+    END
+  END
+END Figure;
+
+PROCESS Sections;
+VAR secs, kind, bars: INTEGER;
+BEGIN
+  secs := 0;
+  WHILE secs < minutes * 60 - 24 DO
+    IF secs = 0 THEN kind := 0     // the first section stays in the key
+    ELSE kind := Pat.Weighted([0, 1, 2], [50, 30, 20]) END; // progression, modulation, sequence 
+    pattern := figures[Pat.Weighted([0, 1, 2, 3, 4], [35, 20, 20, 15, 10])];
+    vel := Pat.Between(56, 80);
+    IF kind = 1 THEN        // to the dominant, the subdominant or the relative key
+      kind := Pat.Weighted([7, 5, 9], [45, 30, 25]);
+      IF kind = 9 THEN
+        IF minor = 0 THEN key := (key + 9) MOD 12; minor := 1; mode := Pat.Mode("minor")
+        ELSE key := (key + 3) MOD 12; minor := 0; mode := Pat.Mode("major") END
+      ELSE key := (key + kind) MOD 12 END;
+      chord := Pat.Markov([0, 1, 2, 3, 4, 5, 6],
+                          [[0, 20, 5, 30, 30, 10, 5],      (* I *)
+                           [10, 0, 0, 5, 65, 0, 20],       (* ii *)
+                           [0, 5, 0, 30, 5, 60, 0],        (* iii *)
+                           [25, 25, 0, 0, 40, 0, 10],      (* IV *)
+                           [65, 0, 5, 5, 0, 25, 0],        (* V *)
+                           [0, 35, 5, 30, 20, 0, 10],      (* vi *)
+                           [70, 0, 10, 0, 10, 10, 0]], 4); (* vii: the new key is confirmed by V-I *)
+      bars := 4 + RAND(4)
+    ELSIF kind = 2 THEN        // descending fifths with sevenths, two chords a bar
+      chord := Pat.Line([0, 3, 6, 2, 5, 1, 4, 0]);
+      rate := 8; sev := 0.8; bars := 4
+    ELSE
+      bars := 4 + RAND(5)
+    END;
+    WAIT(bars * bar * pulse);
+    IF kind = 2 THEN
+      chord := Pat.Markov([0, 1, 2, 3, 4, 5, 6],
+                          [[0, 20, 5, 30, 30, 10, 5], [10, 0, 0, 5, 65, 0, 20], [0, 5, 0, 30, 5, 60, 0],
+                           [25, 25, 0, 0, 40, 0, 10], [65, 0, 5, 5, 0, 25, 0], [0, 35, 5, 30, 20, 0, 10],
+                           [70, 0, 10, 0, 10, 10, 0]], 0);
+      rate := 16; sev := 0.45
+    END;
+    secs := NOW() DIV SECONDS(1.0)
+  END;
+  pattern := figures[0];      // the pedal point: four bars over the dominant
+  pedal := Nearest(cur[0], lo[0], hi[0], 0, [Pc(4, TRUE)]);
+  chord := Pat.Weighting([4, 0, 6], [50, 30, 20]); rate := 8; sev := 0.6;
+  WAIT(4 * bar * pulse);
+  pedal := -1; cad := 1; sev := 1.0;                      (* ii6 - V7, then the trill *)
+  chord := Pat.Line([1, 4]);
+  WAIT(2 * bar * pulse);
+  sustain := 1;
+  WAIT(bar * pulse + pulse);
+  EMIT(fine)
+END Sections;
+
+BEGIN
+  TEMPO(80);
+  key := 0; minor := 0; mode := Pat.Mode("major");
+  lo := [36, 48, 55, 62]; hi := [55, 64, 72, 81];
+  cur := [48, 55, 64, 72]; prev := [48, 55, 64, 72];
+  figures := [[0, 1, 2, 3, 4, 2, 3, 4],                   (* WTC I/1: up through the chord, the top three twice *)
+              [0, 2, 1, 3, 2, 4, 3, 4],                   (* in thirds *)
+              [0, 4, 1, 3, 2, 4, 1, 3],                   (* two voices in alternation, WTC I/2 *)
+              [4, 3, 2, 1, 0, 1, 2, 3],                   (* descending and back *)
+              [0, 2, 3, 2, 4, 2, 3, 2]];                  (* a pedal in the alto *)
+  pattern := figures[0];
+  chord := Pat.Markov([0, 1, 2, 3, 4, 5, 6],
+                      [[0, 20, 5, 30, 30, 10, 5], [10, 0, 0, 5, 65, 0, 20], [0, 5, 0, 30, 5, 60, 0],
+                       [25, 25, 0, 0, 40, 0, 10], [65, 0, 5, 5, 0, 25, 0], [0, 35, 5, 30, 20, 0, 10],
+                       [70, 0, 10, 0, 10, 10, 0]], 0);
+  rate := 16; vel := 68; pedal := -1; cad := 0; sustain := 0; unfixed := 0; sev := 0.45;
+  Lead(0, 0, FALSE); Set();
+  piano := HIRE("Acoustic Grand Piano", "Klavier");
+  WITH part = piano, vnoise = 0.33, tnoise = 8.0, lnoise = 300 gate = 1.1 DO
+    PAR Sections | Harmony | Figure UNTIL fine END;
+    Lead(0, 0, FALSE);      // the final chord, with a mordent in the soprano
+    NOTE(cur[0], 1n, vel); NOTE(cur[1], 1n, vel); NOTE(cur[2], 1n, vel);
+    NOTE(cur[3], 32n, vel); WAIT(32n); NOTE(Step(cur[3], -1), 32n, vel); WAIT(32n);
+    NOTE(cur[3], 1n, vel + 6)
+  END;
+  WAIT(1n * 2)
+END BachPrelude.

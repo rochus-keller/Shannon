@@ -1,0 +1,313 @@
+MODULE BachInvention;
+
+(* 2026 Rochus Keller, me@rochus-keller.ch.
+   A three-voice invention in the manner of J. S. Bach (Sinfonias, the three-voice fugues of the Well-Tempered Clavier).
+   A subject of one bar is generated and from it the tonal answer (a fifth up, the opening dominant answered by the tonic)
+   and a countersubject in invertible counterpoint (thirds, sixths and octaves on the beats, contrary motion).
+   A plan assigns every voice a role in every bar: exposition, 
+   episodes that sequence the head of the subject through descending fifths over a walking bass, 
+   middle entries in the dominant, the relative and the subdominant key, a stretto over a dominant pedal,
+   the subject in augmentation in the bass, and the cadence.
+   The free voices follow the harmony that the subject implies and avoid parallel fifths and octaves with the other voices. 
+*)
+
+IMPORT Pat;
+
+CONST minutes = 4; pulse = 16n; bar = 16;
+      REST = 0; SUBJ = 1; ANSW = 2; CSUB = 3; FREE = 4; HEAD = 5; WALK = 6; PEDAL = 7;
+      AUG1 = 8; AUG2 = 9; CAD = 10; FINAL = 11;
+
+VAR key, minor, nbars, vel: INTEGER;
+    mode: ARRAY OF INTEGER;
+    subj, sdur, ans, cs: ARRAY OF INTEGER; // the subject: scale degrees and pulses; answer; countersubject
+    nsub: INTEGER;
+    role, trans: ARRAY OF ARRAY OF INTEGER; // role[v][b] and transposition in degrees of voice v in bar b
+    harm: ARRAY OF INTEGER;                // the chord (scale degree 0..6) of every half bar
+    barKey, barMinor: ARRAY OF INTEGER;
+    lo, hi, last: ARRAY OF INTEGER;       // degree ranges of bass, alto, soprano; last degree played
+    fine: SIGNAL; piano: VOICE;
+
+PROCEDURE Pitch(d, h: INTEGER): INTEGER;
+(* the pitch of degree d (0 is the tonic C2 of key 0); the leading tone is raised in minor under V and vii *)
+VAR p: INTEGER;
+BEGIN
+  p := key + 36 + 12 * (d DIV 7) + mode[d MOD 7];
+  IF (minor = 1) & (d MOD 7 = 6) & ((h = 4) OR (h = 6)) THEN INC(p) END
+RETURN p END Pitch;
+
+PROCEDURE Fit(d, v: INTEGER): INTEGER;
+(* the octave of degree d that lies nearest to the middle of the range of voice v *)
+BEGIN
+  WHILE d < lo[v] DO d := d + 7 END;
+  WHILE d > hi[v] DO d := d - 7 END;
+  IF (d + 7 <= hi[v]) & (2 * (d + 7) - lo[v] - hi[v] < lo[v] + hi[v] - 2 * d) THEN d := d + 7 END
+RETURN d END Fit;
+
+PROCEDURE InChord(d, h: INTEGER): BOOLEAN;
+VAR r: INTEGER;
+BEGIN r := (d - h) MOD 7
+RETURN (r = 0) OR (r = 2) OR (r = 4) END InChord;
+
+PROCEDURE Consonant(a, b: INTEGER): BOOLEAN;
+(* third, sixth or octave between degrees a and b: the intervals that survive inversion *)
+VAR r: INTEGER;
+BEGIN r := (a - b) MOD 7
+RETURN (r = 0) OR (r = 2) OR (r = 5) END Consonant;
+
+PROCEDURE MakeSubject();
+(* one bar: a rhythm from Bach's stock, a line that moves by step with one leap and closes on a tone of I *)
+VAR i, d, dir, t, leapAt: INTEGER; rhythms: ARRAY OF ARRAY OF INTEGER;
+BEGIN
+  rhythms := [[2, 2, 2, 2, 2, 2, 4], [1, 1, 1, 1, 2, 2, 4, 4], [1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 4],
+              [2, 1, 1, 2, 1, 1, 4, 4], [4, 2, 2, 4, 4], [1, 1, 2, 1, 1, 2, 2, 2, 4]];
+  sdur := rhythms[Pat.Weighted([0, 1, 2, 3, 4, 5], [25, 20, 15, 15, 10, 15])];
+  nsub := LEN(sdur);
+  NEW(subj, nsub); NEW(ans, nsub); NEW(cs, nsub);
+  d := Pat.Weighted([0, 4], [60, 40]);
+  IF Pat.Odds(0.5) THEN dir := 1 ELSE dir := -1 END;
+  leapAt := 1 + RAND(nsub - 3);
+  FOR i := 0 TO nsub - 1 DO
+    subj[i] := d;
+    IF i = leapAt THEN d := d + dir * (3 + RAND(2)); dir := -dir       // the leap, then the line turns
+    ELSIF Pat.Odds(0.8) THEN d := d + dir ELSE d := d - dir END;
+    IF d > 8 THEN d := 8; dir := -1 ELSIF d < -2 THEN d := -2; dir := 1 END
+  END;
+  d := subj[nsub - 2];                                               // close on the nearest tone of I
+  IF InChord(d + 1, 0) THEN subj[nsub - 1] := d + 1 ELSIF InChord(d - 1, 0) THEN subj[nsub - 1] := d - 1
+  ELSE subj[nsub - 1] := d END;
+  FOR i := 0 TO nsub - 1 DO ans[i] := subj[i] + 4 END;
+  IF subj[0] = 4 THEN ans[0] := 7 END;             // the tonal answer
+  t := 0; d := subj[0] - 2;                        // the countersubject starts a third below
+  FOR i := 0 TO nsub - 1 DO
+    IF i > 0 THEN
+      IF subj[i] > subj[i - 1] THEN d := d - 1 ELSIF subj[i] < subj[i - 1] THEN d := d + 1 END;
+      IF (t MOD 4 = 0) & ~Consonant(d, subj[i]) THEN             // on the beat: a consonance
+        IF Consonant(d - 1, subj[i]) THEN DEC(d) ELSE INC(d) END
+      END;
+      IF d - subj[i] > 5 THEN d := subj[i] + 2                   // never farther than a sixth away
+      ELSIF subj[i] - d > 5 THEN d := subj[i] - 2 END
+    END;
+    cs[i] := d; t := t + sdur[i]
+  END
+END MakeSubject;
+
+PROCEDURE Implied(notes: ARRAY OF INTEGER; t, half: INTEGER): INTEGER;
+(* the chord that matches most of the degrees on the beats of the half bar; I, V, IV, ii, vi in that order of preference *)
+VAR i, p, c, best, score, bestScore: INTEGER; cands: ARRAY OF INTEGER;
+BEGIN
+  cands := [0, 4, 3, 1, 5]; best := 0; bestScore := -1;
+  FOR c := 0 TO 4 DO
+    score := 0; p := 0;
+    FOR i := 0 TO nsub - 1 DO
+      IF (p >= half * 8) & (p < half * 8 + 8) & (p MOD 4 = 0) & InChord(notes[i] + t, cands[c]) THEN INC(score) END;
+      p := p + sdur[i]
+    END;
+    IF score > bestScore THEN bestScore := score; best := cands[c] END
+  END
+RETURN best END Implied;
+
+PROCEDURE Plan();
+(* the form: exposition; then episode and entries in another key until the time is up; stretto; coda *)
+VAR b, v, i, k, cycle: INTEGER; keys, modes: ARRAY OF INTEGER;
+  PROCEDURE Bar(rs, ra, rb, ts, ta, tb, h0, h1: INTEGER);
+  BEGIN
+    role[2][b] := rs; role[1][b] := ra; role[0][b] := rb;
+    trans[2][b] := ts; trans[1][b] := ta; trans[0][b] := tb;
+    harm[2 * b] := h0; harm[2 * b + 1] := h1;
+    barKey[b] := key; barMinor[b] := minor; INC(b)
+  END Bar;
+  PROCEDURE Entries();
+  (* subject, answer with countersubject, subject in the bass with countersubject, a free bar *)
+  BEGIN
+    Bar(SUBJ, REST, REST, 0, 0, 0, Implied(subj, 0, 0), Implied(subj, 0, 1));
+    Bar(CSUB, ANSW, REST, 4, 4, 0, Implied(ans, 0, 0), Implied(ans, 0, 1));
+    Bar(FREE, CSUB, SUBJ, 0, 0, 0, Implied(subj, 0, 0), Implied(subj, 0, 1));
+    Bar(FREE, FREE, FREE, 0, 0, 0, 1, 4)
+  END Entries;
+  PROCEDURE Episode(nk, nm: INTEGER);
+  (* the head of the subject falls by step every half bar over descending fifths in the bass; the last bar
+     is the dominant of the next key *)
+  BEGIN
+    Bar(HEAD, FREE, WALK, 0, 0, 0, 0, 3);
+    Bar(FREE, HEAD, WALK, 0, -2, 0, 6, 2);
+    Bar(HEAD, FREE, WALK, -4, 0, 0, 5, 1);
+    key := nk; minor := nm;
+    Bar(FREE, FREE, FREE, 0, 0, 0, 4, 4)
+  END Episode;
+BEGIN
+  nbars := minutes * 20 + 8;
+  NEW(role, 3); NEW(trans, 3);
+  FOR v := 0 TO 2 DO NEW(role[v], nbars); NEW(trans[v], nbars) END;
+  NEW(harm, 2 * nbars); NEW(barKey, nbars); NEW(barMinor, nbars);
+  k := key; b := 0;
+  Entries();
+  keys := [7, 9, 5, 2, 0]; modes := [0, 1, 0, 1, 0];    // V, vi, IV, ii, I 
+  cycle := 0;
+  WHILE b < nbars - 12 DO
+    Episode((k + keys[cycle MOD 5]) MOD 12, modes[cycle MOD 5]);
+    Entries();
+    INC(cycle)
+  END;
+  Episode(k, 0);
+  Bar(SUBJ, REST, PEDAL, 0, 0, 0, Implied(subj, 0, 0), Implied(subj, 0, 1));   // stretto over the dominant 
+  Bar(FREE, SUBJ, PEDAL, 0, -4, 0, 4, 4);
+  Bar(FREE, FREE, PEDAL, 0, 0, 0, 4, 4);
+  Bar(FREE, FREE, AUG1, 0, 0, 0, 0, 0);     // augmentation in the bass
+  Bar(FREE, FREE, AUG2, 0, 0, 0, 0, 0);
+  Bar(CAD, CAD, CAD, 0, 0, 0, 1, 4);
+  Bar(FINAL, FINAL, FINAL, 0, 0, 0, 0, 0);
+  nbars := b
+END Plan;
+
+PROCEDURE Clash(v, d, b, h: INTEGER): BOOLEAN;
+(* would degree d make parallel fifths or octaves, or a dissonance on the beat, with another voice? *)
+VAR w, a, c: INTEGER; r: BOOLEAN;
+BEGIN
+  r := FALSE;
+  FOR w := 0 TO 2 DO
+    IF w # v THEN
+      a := (last[w] - last[v]) MOD 7; c := (last[w] - d) MOD 7;
+      IF (a = c) & ((a = 0) OR (a = 4)) & (d # last[v]) THEN r := TRUE END;
+      IF last[w] = d THEN r := TRUE END                               // no unison
+    END
+  END
+RETURN r END Clash;
+
+PROCESS Play(v, d, dur, acc: INTEGER);
+(* degree d as it is: the caller has placed it in the range *)
+BEGIN
+  NOTE(Pitch(d, harm[2 * (NOW() DIV (bar * pulse)) + (NOW() DIV (8 * pulse)) MOD 2]), dur * pulse, vel + acc);
+  last[v] := d;
+  WAIT(dur * pulse)
+END Play;
+
+PROCESS Line(v: INTEGER; notes: ARRAY OF INTEGER; t, mul, n, acc: INTEGER);
+(* the first n notes of the subject, transposed by t degrees, with durations times mul; the whole line is
+   moved by octaves so that its first note lies in the range of the voice *)
+VAR i, o: INTEGER;
+BEGIN
+  o := Fit(notes[0] + t, v) - notes[0] - t;
+  FOR i := 0 TO n - 1 DO Play(v, notes[i] + t + o, sdur[i] * mul, acc) END
+END Line;
+
+PROCESS Free(v, b: INTEGER);
+(* eighths, now and then split into sixteenths: chord tones on the beats, chosen to avoid parallels and
+   dissonances with the other voices, steps in between; the line turns back at the edge of the range *)
+VAR i, h, d, e, dir: INTEGER;
+BEGIN
+  FOR i := 0 TO 7 DO
+    h := harm[2 * b + i DIV 4];
+    d := last[v];
+    IF i MOD 2 = 0 THEN
+      IF Pat.Odds(0.5) THEN dir := 1 ELSE dir := -1 END;
+      IF d + 3 * dir > hi[v] THEN dir := -1 ELSIF d + 3 * dir < lo[v] THEN dir := 1 END;
+      e := d + dir;
+      WHILE ~InChord(e, h) OR Clash(v, e, b, h) DO e := e + dir END;
+      IF ABS(e - d) > 3 THEN
+        e := d - dir;
+        WHILE ~InChord(e, h) DO e := e - dir END
+      END;
+      d := e
+    ELSIF Pat.Odds(0.7) THEN
+      IF d >= hi[v] THEN DEC(d) ELSIF d <= lo[v] THEN INC(d) ELSE d := d + Pat.Weighted([-1, 1], [50, 50]) END
+    END;
+    IF (i MOD 2 = 1) & Pat.Odds(0.3) & (d > lo[v]) THEN
+      Play(v, d, 1, -6); Play(v, d - 1, 1, -6)
+    ELSE
+      Play(v, d, 2, -4)
+    END
+  END
+END Free;
+
+PROCESS Walk(v, b: INTEGER);
+(* the bass of an episode: root, third, fifth, and a step into the next root *)
+VAR h, next, d: INTEGER;
+BEGIN
+  h := harm[2 * b]; next := harm[2 * b + 1];
+  d := Fit(h, v); Play(v, d, 2, 2); Play(v, d + 2, 2, -4); Play(v, d + 4, 2, -4);
+  IF Fit(next, v) > d THEN Play(v, Fit(next, v) - 1, 2, -4) ELSE Play(v, Fit(next, v) + 1, 2, -4) END;
+  h := next; next := harm[2 * b + 2];
+  d := Fit(h, v); Play(v, d, 2, 2); Play(v, d + 2, 2, -4); Play(v, d + 4, 2, -4);
+  IF Fit(next, v) > d THEN Play(v, Fit(next, v) - 1, 2, -4) ELSE Play(v, Fit(next, v) + 1, 2, -4) END
+END Walk;
+
+PROCESS Head(v, b, t: INTEGER);
+(* the head of the subject, the first half bar, twice: at t and a step lower *)
+VAR i, n, p: INTEGER;
+BEGIN
+  n := 0; p := 0;
+  WHILE (n < nsub) & (p + sdur[n] <= 8) DO p := p + sdur[n]; INC(n) END;
+  Line(v, subj, t, 1, n, 4);
+  IF p < 8 THEN WAIT((8 - p) * pulse) END;
+  Line(v, subj, t - 1, 1, n, 4);
+  IF p < 8 THEN WAIT((8 - p) * pulse) END
+END Head;
+
+PROCESS Cadence(v: INTEGER);
+(* ii6 - V7 in half notes; the soprano suspends its note over the dominant and resolves *)
+VAR d: INTEGER;
+BEGIN
+  d := last[v];
+  WHILE ~InChord(d, 1) DO DEC(d) END;
+  IF v = 0 THEN d := Fit(3, v) END;
+  Play(v, d, 8, 0);
+  IF v = 2 THEN Play(v, d, 4, 0); WHILE ~InChord(d, 4) DO DEC(d) END; Play(v, d, 4, 0)
+  ELSE
+    IF v = 0 THEN d := Fit(4, v) ELSE WHILE ~InChord(d, 4) DO INC(d) END END;
+    Play(v, d, 8, 0)
+  END
+END Cadence;
+
+PROCESS Conductor;
+VAR b: INTEGER;
+BEGIN
+  FOR b := 0 TO nbars - 1 DO
+    key := barKey[b]; minor := barMinor[b];
+    IF minor = 1 THEN mode := Pat.Mode("minor") ELSE mode := Pat.Mode("major") END;
+    WAIT(bar * pulse)
+  END;
+  EMIT(fine)
+END Conductor;
+
+PROCESS Voice(v: INTEGER);
+VAR b, r, t, d: INTEGER;
+BEGIN
+  FOR b := 0 TO nbars - 1 DO
+    r := role[v][b]; t := trans[v][b];
+    IF r = REST THEN WAIT(bar * pulse)
+    ELSIF r = SUBJ THEN Line(v, subj, t, 1, nsub, 10)
+    ELSIF r = ANSW THEN Line(v, ans, 0, 1, nsub, 10)
+    ELSIF r = CSUB THEN Line(v, cs, t, 1, nsub, 0)
+    ELSIF r = FREE THEN Free(v, b)
+    ELSIF r = HEAD THEN Head(v, b, t)
+    ELSIF r = WALK THEN Walk(v, b)
+    ELSIF r = PEDAL THEN Play(v, Fit(4, v), bar, 4)
+    ELSIF r = AUG1 THEN                              // the subject at twice its length, over two bars
+      d := 0; t := 0;
+      WHILE (t < nsub) & (d < 8) DO Play(v, subj[t] + Fit(subj[0], v) - subj[0], 2 * sdur[t], 8); d := d + sdur[t]; INC(t) END
+    ELSIF r = AUG2 THEN
+      d := 0; t := 0;
+      WHILE d < 8 DO d := d + sdur[t]; INC(t) END;
+      WHILE t < nsub DO Play(v, subj[t] + Fit(subj[0], v) - subj[0], 2 * sdur[t], 8); INC(t) END
+    ELSIF r = CAD THEN Cadence(v)
+    ELSE
+      IF v = 0 THEN d := Fit(0, v) ELSIF v = 1 THEN d := Fit(2, v) ELSE d := Fit(7, v) END;
+      IF v = 2 THEN
+        Play(v, d, 1, 6); Play(v, d - 1, 1, 0); Play(v, d, bar - 2, 6)
+      ELSE Play(v, d, bar, 4) END
+    END
+  END
+END Voice;
+
+BEGIN
+  TEMPO(80);
+  key := 0; minor := 0; mode := Pat.Mode("major"); vel := 66;
+  lo := [0, 7, 14]; hi := [13, 20, 27]; last := [7, 14, 21];
+  MakeSubject();
+  Plan();
+  piano := HIRE("Acoustic Grand Piano", "Klavier");
+  WITH part = piano, vnoise = 0.33, tnoise = 8.0, gate = 0.95 DO
+    PAR Conductor | Voice(0) | Voice(1) | Voice(2) UNTIL fine END
+  END;
+  WAIT(1n * 2)
+END BachInvention.

@@ -21,12 +21,13 @@
 #include "ShnSmfWriter.h"
 #include "ShnWavWriter.h"
 #include "ShnSynth.h"
+#include "ShnRenderer.h"
 #include "ShnAudioOut.h"
 #include "ShnMidiOut.h"
 #include "ShnSound.h"
 #include "ShnProject.h"
-#include "ShnRenderer.h"
 #include "KanLjbcGen.h"
+#include "Version.h"
 #include <QTemporaryDir>
 #include <QDir>
 #include <QCoreApplication>
@@ -66,7 +67,6 @@ private:
 #define SHANNON_COPYRIGHT   "Shannon %s Algorithmic Composition Runtime\n" \
                             "  (C) 2026 Rochus Keller, available under GPL 2 and 3\n" \
                             "  see github.com/rochus-keller/shannon for more information \n"
-#define SHANNON_VERSION "0.5"
 
 static void usage()
 {
@@ -77,10 +77,12 @@ static void usage()
             "  a .shn/.shnpro project also supplies the main module, seed, parameters and soundfonts\n"
             "  -o file.mid    write standard MIDI file\n"
             "  -w file.wav    render offline to WAV; -w - writes raw 16 bit stereo PCM to stdout\n"
+            "  -m module      override the main module of a project file\n"
             "  -gain dB       master gain for WAV rendering (overrides project export gain)\n"
             "  -sf file       prepend a soundfont to the project fonts; repeatable\n"
             "  -sounds        list fonts and presets, plus piece voice resolution\n"
             "  -play          play live through the integrated synth\n"
+            "  -vol v         master volume for live play, 0..127, default 100\n"
             "  -null          use the null audio device (testing)\n"
             "  -midi n        play live to MIDI port n (-1 = virtual port)\n"
             "  -list          list MIDI ports\n"
@@ -137,7 +139,7 @@ static void printErrors(const Project& pro)
                 e.msg.toUtf8().constData());
 }
 
-static bool compileSource(Project& pro, const QString& path, const QString& outDir, QString& piece)
+static bool compileSource(Project& pro, const QString& path, const QString& mainMod, const QString& outDir, QString& piece)
 {
     // translates the source module or the main module of the project to outDir and returns its luabc path
     const QFileInfo info(path);
@@ -151,11 +153,27 @@ static bool compileSource(Project& pro, const QString& path, const QString& outD
             return false;
         }
         ok = pro.parse();
+        if( ok && !mainMod.isEmpty() )
+        {
+            const QByteArray name = mainMod.toUtf8();
+            if( pro.findModule(name) )
+                pro.setMain(name);
+            else
+            {
+                fprintf(stderr, "cannot find module '%s' in project\n", name.constData());
+                return false;
+            }
+        }
         main = pro.getMain();
         if( main.isEmpty() && !pro.getDependencyOrder().isEmpty() )
             main = pro.getDependencyOrder().last()->name;
     }else
     {
+        if( !mainMod.isEmpty() )
+        {
+            fprintf(stderr, "a main module can only be set for project files\n");
+            return false;
+        }
         if( !info.isFile() )
         {
             fprintf(stderr, "cannot open %s\n", path.toUtf8().constData());
@@ -239,13 +257,14 @@ int main(int argc, char *argv[])
 {
     QCoreApplication app(argc, argv);
 
-    QString piece, smfPath, wavPath;
+    QString piece, smfPath, wavPath, mainMod;
     bool play = false, nullDev = false, list = false;
     int midiPort = -2, rate = 44100;
     QStringList cliFonts;
     bool showSounds = false;
     double gainDb = 0;
     double fromMs = 0;
+    double volume = 100.0 / 127.0; // 0..1
     bool gainSet = false;
     bool length = false;
     quint32 seed = 1;
@@ -261,6 +280,8 @@ int main(int argc, char *argv[])
             smfPath = args[++i];
         else if( a == "-w" && more )
             wavPath = args[++i];
+        else if( a == "-m" && more )
+            mainMod = args[++i];
         else if( a == "-gain" && more )
         {
             bool ok = false;
@@ -271,6 +292,17 @@ int main(int argc, char *argv[])
                 return 1;
             }
             gainSet = true;
+        }
+        else if( a == "-vol" && more )
+        {
+            bool ok = false;
+            volume = double(args[++i].toUInt(&ok));
+            if( !ok || volume > 127.0 )
+            {
+                fprintf(stderr, "invalid volume %s\n", args[i].toUtf8().constData());
+                return 1;
+            }else
+                volume = volume / 127.0;
         }
         else if( a == "-sf" && more )
             cliFonts.append(args[++i]);
@@ -400,7 +432,7 @@ int main(int argc, char *argv[])
             fprintf(stderr, "cannot create a temporary directory\n");
             return 1;
         }
-        if( !compileSource(pro, piece, genDir.path(), piece) )
+        if( !compileSource(pro, piece, mainMod, genDir.path(), piece) )
             return 1;
         if( suffix == "shnpro" || suffix == "shn" )
         {
@@ -507,6 +539,8 @@ int main(int argc, char *argv[])
             const double selectedGainDb = gainSet ? gainDb :
                 (projectInput ? pro.sound().exportGainDb : 0.0);
             const float masterGain = float(pow(10.0, selectedGainDb / 20.0));
+            if( projectInput )
+                settings.applyReverbTo(&synths);
             synths.setMasterGain(masterGain);
             EventQueue q;
             seq.addSink(&q);
@@ -551,13 +585,14 @@ int main(int argc, char *argv[])
     }else
     {
         EventQueue audioQ, midiQ;
+        synths.setMasterGain(volume);
         Renderer r(&synths, &audioQ, seq.ppq());
         AudioOut audio;
         MidiOut midi(&midiQ, seq.ppq());
         Clock* clock = 0;
         RendererClock rc(&r);
         MidiClock mc(&midi);
-        if( play ) 
+        if( play )
         {
             seq.addSink(&audioQ);
             clock = &rc;
@@ -582,6 +617,8 @@ int main(int argc, char *argv[])
         seq.advance(seq.lastTick() + 1); // prime the queues before the clocks start
         applyStrips(settings, seq, &synths);
         int appliedSoundRequests = seq.soundRequests().size();
+        if( projectInput )
+            settings.applyReverbTo(&synths);
         player.start();
         if( play && !audio.open(&r, rate, 256, nullDev) )
         {

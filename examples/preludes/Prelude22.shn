@@ -1,0 +1,22 @@
+main: Prelude22b
+seed: 11111
+modules: "Prelude22b.kan",
+  "Prelude22a.kan",
+  "PreludeLib.kan",
+  "Prelude22c.kan",
+  "Prelude22s.kan"
+fonts: "/usr/share/sounds/sf2/FluidR3_GM.sf2",
+  "/home/me/Downloads/Chateau Grand Lite-v1.0.sf2"
+room: 0.80  damp: 0.36  wet: 0.25  width: 0.70
+exportGain: 0.0
+lookahead: 250
+
+voice "Grand Piano"
+  font: "Chateau Grand Lite-v1.0.sf2" sound: "Dark Grand"
+  gain: 1.0 pan: 0.0 send: 1.37
+end
+
+voice "Klavier"
+  font: "Chateau Grand Lite-v1.0.sf2" sound: "Dark Grand"
+  gain: 1.0 pan: 0.0 send: 2.0
+end

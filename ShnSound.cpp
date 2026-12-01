@@ -150,12 +150,37 @@ void SoundSettings::saveGlobal() const
     s.endGroup();
 }
 
+void SoundSettings::applyReverbTo(Synth* y) const
+{
+    if( y == 0 )
+        return;
+    Reverb& r = y->reverb();
+    r.setRoomSize(room);
+    r.setDamp(damp);
+    r.setWet(wet);
+    r.setWidth(width);
+}
 
 void SoundSettings::applyTo(Synth* y) const
 {
     if( y == 0 )
         return;
     y->setMasterGain(master);
+    applyReverbTo(y);
+}
+
+void SoundSettings::applyReverbTo(SynthSet* set) const
+{
+    if( set == 0 )
+        return;
+    for( int i = 0; i < set->count(); i++ )
+    {
+        Reverb& r = set->reverb(i);
+        r.setRoomSize(room);
+        r.setDamp(damp);
+        r.setWet(wet);
+        r.setWidth(width);
+    }
 }
 
 void SoundSettings::applyTo(SynthSet* set) const
@@ -163,6 +188,7 @@ void SoundSettings::applyTo(SynthSet* set) const
     if( set == 0 )
         return;
     set->setMasterGain(master);
+    applyReverbTo(set);
 }
 
 void Shn::applyStrips(const SoundSettings& settings, const Sequencer& seq, SynthSet* set)

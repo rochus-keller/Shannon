@@ -1,5 +1,6 @@
 MODULE M18M;
-(* One section of a Music-for-18-Musicians-like texture as an example of how to use Kanon:
+(* 2025 Rochus Keller, me@rochus-keller.ch.
+   One section of a Music-for-18-Musicians-like texture as an example of how to use Kanon:
    a kotekan pair on marimbas, a canon on pianos, a breath layer, a string pad,
    ended by a vibraphone cue. Chords of the cycle are passed as transpositions. *)
 
