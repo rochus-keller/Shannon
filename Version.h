@@ -1,1 +1,1 @@
-#define SHANNON_VERSION "0.6.0"
+#define SHANNON_VERSION "0.7.0"

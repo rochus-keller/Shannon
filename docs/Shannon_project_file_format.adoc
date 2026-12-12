@@ -1,0 +1,176 @@
+// LeanDoc 2026-06-09
+
+// Copyright (c) 2026 by Rochus Keller <mailto:me@rochus-keller.ch>
+// 
+// GNU General Public License Usage
+// This file may be used under the terms of the GNU General Public
+// License (GPL) versions 2.0 or 3.0 as published by the Free Software
+// Foundation and appearing in the file LICENSE.GPL included in
+// the packaging of this file. Please review the following information
+// to ensure GNU General Public Licensing requirements will be met:
+// http://www.fsf.org/licensing/licenses/info/GPLv2.html and
+// http://www.gnu.org/copyleft/gpl.html.
+
+= The Shannon project file format
+:author: Rochus Keller
+:email: me@rochus-keller.ch
+:revdate: 2026-12-11
+:revremark: work in progress
+:sectnums:
+:toc: left
+:numbered:
+
+A file with the `.shn` suffix represents a Shannon project.
+It includes the paths of the module files, seed, parameters, soundfonts, reverb and per-voice sounds and mixer settings.
+The `shannon` tool accepts it as an alternative to plain module `.kan` files.
+
+== Example
+
+----
+(* Phase, two pianos *)
+seed: 1111
+modules: "Phase.kan"
+fonts: "/home/me/Downloads/Chateau Grand Lite-v1.0.sf2",
+  "/home/me/Downloads/Versilian_Studios_Marimba.sf2"
+room: 0.85  damp: 0.27  wet: 0.25  width: 0.8  exportGain: -9.0
+lookahead: 250
+
+voice "Piano 1"
+  font: "Chateau Grand Lite-v1.0.sf2" sound: "Dark Grand"
+  gain: 1.0 pan: -0.3 send: 2.0
+end
+
+voice "Piano 2"
+  font: "Versilian_Studios_Marimba.sf2" sound: "Marimba"
+  gain: 1.19 pan: 0.35 send: 1.98
+end
+----
+
+== Lexical structure
+
+The lexical structure corresponds to the one of Kanon. The same lexer can be used.
+
+* Comments are enclosed in `(* ... *)`, which may nest and span lines; line comments start with `//`, and continue to the end of the line.
+* Strings are enclosed in `"`, cannot include line breaks, and have no escapes.
+* Integers are `digit {digit}`. Reals are `digit {digit} '.' {digit}`, optionally followed by an exponent such as `E-3`. A leading `-` is allowed before a number.
+* Booleans are `TRUE` and `FALSE`.
+* Identifiers are letters, digits and `_`, beginning with a letter.
+* White space (including line breaks and spaces) separates tokens. They have no other meaning.
+* Keys and the keywords `voice`, `end`, `TRUE` and `FALSE` are case-insensitive.
+
+== Syntax
+
+----
+file  ::= { entry }
+entry ::= key sep value | voice
+sep   ::= ':' | ':='
+value ::= item { ',' item }
+item  ::= string | ident | ['-'] ( integer | real ) | TRUE | FALSE
+voice ::= 'voice' string { vkey sep item } 'end'
+----
+
+* The order of file entries does not matter. 
+* Within a value list, the order of the items is kept.
+* Every key may appear only once. Within a voice, every voice key may appear only once.
+* Each voice name may appear only once. Voice names are case-insensitive.
+* Where a real number is expected, an integer is also accepted. The reverse is not allowed.
+
+== Project keys
+
+[cols="2,3,2,5"]
+|===
+|Key |Value |Range |Meaning
+
+|`main` |identifier or string | 
+|name of the main module; if omitted, the last module in dependency order is used
+
+|`seed` |integer |1..2147483645 
+|seed of the random generator, default 1
+
+|`modules` |list of strings | 
+|module files of the project
+
+|`params` |list of strings | 
+|piece parameters as `"key=value"`
+
+|`watch` |list of strings | 
+|trace watch expressions
+
+|`workingDir` |string | 
+|working directory
+
+|`buildDir` |string | 
+|build directory
+
+|`midiPort` |integer |≥ −2 
+|MIDI output port: −2 none (default), −1 virtual
+
+|`midiIn` |integer |≥ −2 
+|MIDI input port: −2 none (default), −1 virtual
+
+|`fonts` |list of strings | 
+|soundfont files (`.sf2`, `.sf3`) in search order
+
+|`room` |number |0..1 
+|reverb room size, default 0.5
+
+|`damp` |number |0..1 
+|reverb high-frequency damping, default 0.5
+
+|`wet` |number |0..1 
+|reverb output level, default 0.3
+
+|`width` |number |0..1 
+|reverb stereo width, default 1.0
+
+|`exportGain` |number |−24..12 
+|master gain in dB for WAV rendering, default 0
+
+|`lookahead` |integer |10..2000 
+|sequencer lookahead in ms, default 250
+|===
+
+== Voices
+
+A `voice` block has a name and configures an instrument.
+The name is the second argument of `HIRE`, or the instrument name if `HIRE` was called without one.
+The name must match exactly, including case.
+
+[cols="2,3,2,5"]
+|===
+|Key |Value |Range |Meaning
+
+|`font` |string | 
+|the font: the file name of a project font, `Default` (the embedded piano) or `General MIDI` (the first full GM font)
+
+|`sound` |string | 
+|the name of a preset in that font
+
+|`gain` |number |0..2 
+|channel level, default 1.0
+
+|`pan` |number |−1..1 
+|balance, default 0
+
+|`send` |number |0..2 
+|reverb send, default 1.0; it is multiplied by the voice's CC 91 value (GM default 40/127)
+
+|`mute` |boolean | 
+|mutes the channel, default `FALSE`
+|===
+
+* `font` and `sound` must be given together; they override all other sound resolution rules for this voice.
+* If any of `gain`, `pan`, `send` or `mute` is given, the voice gets a mixer channel, and the missing ones take their defaults.
+* A voice without a `voice` block keeps neutral channel values and the default `HIRE` sound resolution.
+
+== Paths
+
+* Modules: a relative module path is relative to the directory of the `.shn` file; a missing module is reported and skipped.
+* Fonts: `%PRODIR%` in a font path is replaced by the project directory; then a font is looked up in this order:
+. as an absolute path;
+. relative to the project directory;
+. by its file name alone, in the project directory.
++
+A font that is not found is reported and left out.
+
+

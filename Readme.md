@@ -19,7 +19,7 @@ Documentation for the `shannon` command line tool, the project file format and t
 
 There are many working examples in the [examples subdirectory](https://github.com/rochus-keller/Shannon/tree/master/examples). Some are migrated from Common Music, and some are my own implementations and compositions. 
 
-As a demonstration, my [DiatonicPitchFields](https://github.com/rochus-keller/Shannon/blob/master/examples/DiatonicPitchFields.kan) composition runs as a permanent stream and can be listened to at: http://ov-0cc378.infomaniak.ch:8000/kanon_eternal_piano.mp3. It uses the `shannon` tool with the `-w` option; the WAV stream is real-time encoced to MP3 with FFMPEG and sent to the Icecast2 server.
+As a demonstration, my [DiatonicPitchFields](https://github.com/rochus-keller/Shannon/blob/master/examples/preludes/DiatonicPitchFields.kan) composition runs as a permanent stream and can be listened to at: http://ov-0cc378.infomaniak.ch:8000/kanon_eternal_piano.mp3. It uses the `shannon` tool with the `-w` option; the WAV stream is real-time encoced to MP3 with FFMPEG and sent to the Icecast2 server.
 
 Most examples require a General Midi, Grand Piano and/or Marimba soundfont. I'm using the [FluidR3_GM.sf2](https://musical-artifacts.com/artifacts/738), the [Chateau Grand Lite-v1.0.sf2](https://amostralab.com/biblioteca/piano/chateau-grand-lite-v1-0) piano and the [Versilian_Studios_Marimba.sf2](https://musical-artifacts.com/artifacts/2309) marimba. Any SF2 and SF3 soundfont should work.
 A tiny piano soundfont is directly compiled into the `shannon` executable, so a piece immediately sounds without an installed soundfont.
@@ -30,6 +30,10 @@ The following precompiled versions are available at this time:
 
 - [Shannon CLI for Linux x86_64](http://software.rochus-keller.ch/shannon_linux_x64.tar.gz)
 - [Shannon CLI for Windows x64](http://software.rochus-keller.ch/shannon_windows_x64.zip)
+
+- [Shannon IDE for Linux x86_64](http://software.rochus-keller.ch/ShannonIDE_linux_x64.tar.gz)
+- [Shannon IDE for Windows x64](http://software.rochus-keller.ch/ShannonIDE_windows_x64.zip)
+
 
 Just download, unpack and run.
 
@@ -94,6 +98,13 @@ This architecture has the following advantages over e.g. FluidSynth:
 - The engine knows the piece: a struck key damps its own previous sound as on a piano, the oldest voice is stolen when the polyphony is exhausted, the soft pedal reduces velocity, and each channel has a gain, pan and reverb send that the project address directly. With FluidSynth these would be approximations through MIDI controllers on a black box.
 - The whole synthesizer, reverb and decoder are a few source files compiled into the application with no shared libraries, no daemon and no configuration; the same build runs on Linux, Windows and macOS (though only tested on Linux so far).
 
+### IDE
+
+The IDE has the same features as the command line tool, but direct access to all features via GUI functions.
+The Kanon files have colored syntax and support semantic navigation and cross-referencing.
+
+![IDE Screenshot](http://software.rochus-keller.ch/ShannonIDE_0.7_screenshot.png)
+
 ### Implementation status
 
 - [x] Define and specify the composition language
@@ -103,9 +114,9 @@ This architecture has the following advantages over e.g. FluidSynth:
 - [x] Implement the LJ backend for Kanon
 - [x] Implement the sequencer and sound engine infrastructure
 - [x] Implement commandline tool
-- [ ] Implement an IDE with source navigation (like Oberon+, Luon, etc.)
+- [x] Implement an IDE with source navigation (like Oberon+, Luon, etc.)
 - [ ] Define and implement a "debugger" (with tracing, stepping, analysis, etc.)
-- [ ] Write documentation for the tools & formats
+- [ ] Write documentation for the tools & formats (WIP)
 - [ ] Write tutorials and documented examples
 
 ### How to build
@@ -126,6 +137,9 @@ Linux requires the build essentials. On Mac and Windows there are no additional 
 Instead of the command line you can run the build using [LeanCreator](https://github.com/rochus-keller/LeanCreator) which uses multiple cores and thus builds faster.
 
 Alternatively you can build Shannon.pro using Qt5 and qmake or QtCreator. You still need to build LuaJIT as indicated above.
+
+If you want to build the IDE as well, you need also GuiTools: https://github.com/rochus-keller/GuiTools/archive/refs/heads/master.zip.
+You can build it either with qmake or QtCreator using ShannonIde.pro; or you can use BUSY with `./lua build.lua ../Shannon -T all`.
 
 ### Support
 

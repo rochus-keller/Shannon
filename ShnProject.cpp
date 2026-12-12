@@ -432,7 +432,14 @@ bool Project::save()
 
     QDir dir = QFileInfo(d_filePath).dir();
 
-    QSettings out(d_filePath,QSettings::IniFormat);
+    QString path = d_filePath;
+    if( path.endsWith(".shn") )
+    {
+        QFileInfo info(path);
+        path = info.absoluteDir().absoluteFilePath(info.completeBaseName() + ".shnpro");
+        d_filePath = path;
+    }
+    QSettings out(path,QSettings::IniFormat);
     if( !out.isWritable() )
         return false;
 

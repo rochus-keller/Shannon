@@ -14,7 +14,7 @@ if (build_mode == `optimized) && (target_toolchain == `msvc) {
     set_defaults(target_toolchain,mtconf)
 }
 
-submod qtmini = ../LeanQt (HAVE_FILEIO, HAVE_COREAPP,HAVE_THREADS, HAVE_OBJECT)
+submod qt = ../LeanQt (HAVE_ITEMVIEWS)
 
 let compiler_files = [
         ./KanToken.cpp
@@ -49,21 +49,40 @@ let runtime_files = [
     ]
     
 let runtime_moc : Moc {
-    .deps += qtmini.copy_moc ;
+    .deps += qt.copy_moc ;
     .sources += [
         ../LjTools/Engine3.h
         ./ShnProject.h
     ]
 }
 
+let ide_moc : Moc {
+    .sources += [
+        ../GuiTools/UiFunction.h
+        ../GuiTools/AutoShortcut.h
+        ../GuiTools/AutoMenu.h
+        ../GuiTools/DocTabWidget.h
+        ../GuiTools/DocSelector.h
+        ../GuiTools/CodeEditor.h
+        ./ShnMixer.h
+        ./ShnSettingsDialog.h
+        ./ShnIde.h
+    ]
+}
+
 let runtime_rcc : Rcc {
-    .deps += qtmini.copy_rcc ;
+    .deps += qt.copy_rcc ;
     .sources += ./Shannon.qrc
 }
 
+let ide_rcc : Rcc {
+    .deps += qt.copy_rcc ;
+    .sources += [ ./Ide.qrc ./Font.qrc ]
+}
+
 let shannon ! : Executable {
-    .configs += [ qtmini.qt_client_config ]
-    .deps += [ qtmini.libqt runtime_rcc runtime_moc ]
+    .configs += [ qt.qt_client_config ]
+    .deps += [ qt.libqtcore runtime_rcc runtime_moc ]
     .include_dirs += [ ../LuaJIT-2.1/src .. ]
     .lib_dirs += [ ../LuaJIT-2.1/src ]
     .sources += compiler_files + runtime_files;
@@ -76,10 +95,52 @@ let shannon ! : Executable {
             .lib_names += [ "winmm" ]
             .ldflags += [ "-static" "-static-libgcc" "-static-libstdc++" ]
         }
-        .deps += qtmini.libqtwinmain
+        .deps += qt.libqtwinmain
     } else {
         .lib_names += [ "dl" ]
         .lib_files += [ ../LuaJIT-2.1/src/libluajit.a ]
         .ldflags += [ "-rdynamic" ]
     }
+}
+
+let ide * : Executable {
+    .configs += [ qt.qt_client_config ]
+    .deps += [ qt.libqt runtime_rcc runtime_moc ide_rcc ide_moc ]
+    .include_dirs += [ ../LuaJIT-2.1/src .. ]
+    .lib_dirs += [ ../LuaJIT-2.1/src ]
+    .sources += compiler_files + runtime_files;
+    .sources += [
+        ./ShnIde.cpp
+        ./KanHighlighter.cpp
+        ./ShnSettingsDialog.cpp
+        ./ShnMixer.cpp
+
+        ../GuiTools/AutoMenu.cpp
+        ../GuiTools/AutoShortcut.cpp
+        ../GuiTools/AutoToolBar.cpp
+        ../GuiTools/NamedFunction.cpp
+        ../GuiTools/UiFunction.cpp
+        ../GuiTools/CodeEditor.cpp
+        ../GuiTools/DocSelector.cpp
+        ../GuiTools/DocTabWidget.cpp
+    ]
+    if target_os == `win32 {
+        if target_toolchain == `msvc {
+            .lib_files +=  [ ../LuaJIT-2.1/src/lua51.lib ]
+        } else {
+            .lib_files += [ ../LuaJIT-2.1/src/libluajit.a ]
+            .lib_names += [ "winmm" ]
+            .ldflags += [ "-static" "-static-libgcc" "-static-libstdc++" ]
+        }
+        .deps += qt.libqtwinmain
+    } else {
+        .lib_names += [ "dl" ]
+        .lib_files += [ ../LuaJIT-2.1/src/libluajit.a ]
+        .ldflags += [ "-rdynamic" ]
+    }
+    .name = "ShannonIDE"
+}
+
+let all * : Group {
+    .deps = [ shannon ide ]
 }
