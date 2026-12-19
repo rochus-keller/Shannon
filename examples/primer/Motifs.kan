@@ -1,0 +1,7 @@
+module Motifs
+import Phr
+const head* = {o4 d8 f a >d <a f}
+
+procedure Answer*(ph: PHRASE): PHRASE
+return Phr.Transpose(Phr.Retro(ph), 7) end Answer
+end Motifs

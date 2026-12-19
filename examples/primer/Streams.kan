@@ -1,0 +1,16 @@
+module Streams
+import Pat
+var scale: array of integer
+    deg, vel: procedure(): integer
+    i, d: integer
+begin
+  tempo(100)
+  scale := Pat.Scale(62, Pat.Mode("dorian"))
+  deg := Pat.Walk(0, 2, -3, 10)
+  vel := Pat.Cycle([90, 60, 70, 60])
+  for i := 1 to 32 do
+    d := Pat.Weighted([8n, 16n, 4n], [4, 3, 1])
+    note(Pat.Degree(scale, deg()), d, vel())
+    wait(d)
+  end
+end Streams

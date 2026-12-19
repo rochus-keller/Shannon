@@ -1,0 +1,41 @@
+module Conductor
+var bar: signal of integer
+    fine: signal
+    piano, marimba: voice
+
+process Beat
+var i: integer
+begin
+  for i := 1 to 16 do emit(bar, i) wait(1n) end
+  emit(fine)
+end Beat
+
+process Bass
+var n: integer
+begin
+  loop
+    await(bar, n)
+    if n mod 4 = 1 then note(36, 1n, 100) else note(43, 2n) end
+  end
+end Bass
+
+process Bells
+var n: integer
+begin
+  loop
+    await(bar, n)
+    if n >= 9 then play({o5 e8 g >c <g}) end
+  end
+end Bells
+
+begin
+  tempo(120)
+  piano := hire("Acoustic Grand Piano")
+  marimba := hire("Marimba")
+  par
+    Beat
+  | with part = piano do Bass end
+  | with part = marimba do Bells end
+  until fine
+  end
+end Conductor

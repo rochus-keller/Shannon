@@ -1,0 +1,788 @@
+// LeanDoc 2026-12-17
+
+// Copyright (c) 2026 by Rochus Keller <mailto:me@rochus-keller.ch>
+// 
+// GNU General Public License Usage
+// This file may be used under the terms of the GNU General Public
+// License (GPL) versions 2.0 or 3.0 as published by the Free Software
+// Foundation and appearing in the file LICENSE.GPL included in
+// the packaging of this file. Please review the following information
+// to ensure GNU General Public Licensing requirements will be met:
+// http://www.fsf.org/licensing/licenses/info/GPLv2.html and
+// http://www.gnu.org/copyleft/gpl.html.
+
+= The Kanon and Shannon Primer
+:author: Rochus Keller
+:email: me@rochus-keller.ch
+:revdate: 2026-12-19
+:revremark: work in progress
+:toc: left
+:toclevels: 2
+:sectnums:
+
+== Introduction
+
+This primer helps you to get from the download of Shannon to your own pieces.
+It shows how to run the `shannon` tool, how to write a Kanon module, and how the parts of the language work together.
+It is not a reference.
+The details are in the specification, _The Kanon Algorithmic Composition Language_, in the same directory.
+
+All the examples are in `examples/primer` subdirectory.
+Each one is a complete piece that you can run, change and run again.
+
+First a few words on the terminology.
+_Kanon_ is the language, and a Kanon source file has the suffix `.kan`.
+_Shannon_ is the platform that runs it. 
+The platform comes as the command line tool `shannon` or the graphical integrated development environment `ShannonIDE`.
+Both include the same runtime and sound engine.
+Shannon produces symbolic music as a Standard MIDI file or as MIDI sent to the internal sound engine or a MIDI port.
+The integrated synthesizer plays these notes so you can hear what you write.
+You can also render a WAV file, but the MIDI file is the actual result. 
+You can also take the generated MIDI to your DAW for the final sound of your choice.
+
+== Getting started
+
+=== Installation
+
+The precompiled versions for Linux x86_64 and Windows x64 are linked from the README of the repository.
+Download the version for your operating system, unpack the archive and run the executable.
+Nothing needs to be installed.
+The tool and the IDE contain the compiler, the runtime and the standard library modules `Pat`, `Phr` and `GM`,
+and a small grand piano soundfont, so a piece sounds without any further files.
+
+For other instruments you need a soundfont in SF2 or SF3 format.
+A General MIDI soundfont such as `FluidR3_GM.sf2` covers all the examples in this primer.
+On Debian and Ubuntu it is in the package `fluid-soundfont-gm` and is installed as `/usr/share/sounds/sf2/FluidR3_GM.sf2`.
+The README lists download sources for the fonts used by the larger examples.
+
+Without an argument, or with `-h`, the command line tool prints its options:
+
+....
+$ shannon -h
+Shannon 0.7.0 Algorithmic Composition Runtime
+...
+usage: shannon piece.kan|project.shn|project.shnpro [options]
+....
+
+=== The first piece
+
+Here is the smallest piece in the repository, `examples/Hello.kan`:
+
+.`Hello.kan`
+....
+module Hello
+  var lead: voice
+begin
+  print("Hello")
+  lead := hire("Piano")
+  with part = lead do
+    play({ d4 e c <c g })
+  end
+  wait(1n)
+end Hello
+....
+
+`module Hello ... end Hello` encloses the piece.
+`var lead: voice` declares a variable for a voice, that is a part of the score played by one instrument.
+The statements between `begin` and `end` represent the _module body_; they run at time zero and the piece lasts as long as it runs.
+`hire("Piano")` asks the runtime for an instrument called "Piano" and returns a voice for it.
+`with part = lead do ... end` makes `lead` the voice that plays everything inside the block.
+`{ d4 e c <c g }` is a _phrase literal_: D, E and C as quarter notes in the fourth octave, then C and G an octave lower.
+`play` plays the phrase and waits until it is over; `wait(1n)` then waits a whole note so that the last note can ring out.
+
+Run it:
+
+....
+$ shannon Hello.kan -play
+Hello
+sound Piano not found for voice Piano; using default
+...
+....
+
+Do you know the melody?
+`-play` orders the engine to play the piece through the integrated synthesizer and the audio device.
+The tool prints the output of `print` and its messages to the terminal.
+"sound Piano not found" means that no soundfont has a sound of that name, so the embedded piano plays it; this is not an error.
+
+=== Writing files
+
+The following commands can be used to write files:
+
+....
+$ shannon Hello.kan -o Hello.mid
+$ shannon Hello.kan -w Hello.wav
+$ shannon Hello.kan -length
+length 0:03, 2400 ticks
+....
+
+`-o` writes a Standard MIDI file, `-w` renders the piece offline to a WAV file, and `-length` prints the duration.
+Neither `-o` nor `-w` needs an audio device; the piece is computed as fast as the machine can, not in real time.
+When the rendered WAV clips, the tool says so and suggests a gain, which you give with `-gain` in dB:
+
+The following examples use files from the `examples/primer` subdirectory.
+
+....
+$ shannon Tunes.kan -w Tunes.wav
+wav Tunes.wav, 0:14, peak 1.4 dBFS
+clipping; -1.5 dB would avoid it
+$ shannon Tunes.kan -w Tunes.wav -gain -1.5
+....
+
+Further options for listening:
+
+* `-sf file` adds a soundfont, for example `-sf /usr/share/sounds/sf2/FluidR3_GM.sf2`.
+* `-sounds` lists the fonts and their presets, and which sound each voice of the piece gets.
+* `-from 1:30` starts the playback at a time given in seconds, `m:ss` or `h:mm:ss`.
+* `-vol 80` sets the volume of the live playback, 0 to 127.
+* `-list` lists the MIDI ports and `-midi n` plays to port `n` instead of the synthesizer, so you can listen through an external synth or a DAW;
+  `-midi -1` opens a virtual port where the platform supports it.
+* `-play -null` runs the live playback on a null audio device, which is useful for testing on a machine without sound.
+
+=== Seeds
+
+Kanon uses random operations. They render different random values depending on the _seed_ value.
+Every time you run a piece with the same seed, you get the same version of the piece, note for note.
+The seed is 1 unless you give another one with `-seed`:
+
+....
+$ shannon Streams.kan -seed 1 -o a.mid
+$ shannon Streams.kan -seed 1 -o b.mid     # identical to a.mid
+$ shannon Streams.kan -seed 2 -o c.mid     # another piece
+....
+
+So you can try different seeds and remember those the result of which you like for future performances.
+<<chance>> explains how this works when many processes draw random numbers at the same time.
+
+== Notes and time
+
+=== Ticks and durations
+
+Kanon measures time in _ticks_, with 480 ticks to a quarter note.
+You rarely write ticks directly; a _duration literal_ is a number followed by `n`:
+`4n` is a quarter note (480), `8n` an eighth (240), `16n` a sixteenth, `2n` a half, `1n` a whole note (1920).
+A dot adds half the value, so `4n.` is 720.
+Triplets have their own values: `12n` is an eighth triplet (160), `6n` a quarter triplet.
+Durations are integers, and you can compute with them: `2 * 1n` is two bars of 4/4, `4n + 16n` a quarter tied to a sixteenth.
+
+This is logical time.
+How long a tick lasts in seconds depends on the tempo, which `tempo(bpm)` sets in quarter notes per minute from the current tick on.
+Set it in the module body; a piece without `tempo` runs at 120.
+
+=== NOTE and WAIT
+
+`note(p, d)` starts a note with MIDI pitch `p` (60 is middle C) and duration `d`, and `note(p, d, v)` gives it a velocity from 1 to 127.
+A note does not take time: the next statement runs at the same tick.
+`wait(d)` lets `d` ticks pass.
+So a melody is a sequence of `note` and `wait`, and a chord is several `note` before a `wait`:
+
+.`Steps.kan`
+....
+module Steps
+var scale: array of integer
+    i: integer
+begin
+  tempo(96)
+  scale := [0, 2, 4, 5, 7, 9, 11, 12]
+  for i := 0 to len(scale) - 1 do
+    note(60 + scale[i], 8n)
+    wait(8n)
+  end
+  note(72, 2n, 100)
+  wait(2n)
+end Steps
+....
+
+`[0, 2, 4, 5, 7, 9, 11, 12]` constructs an array; `len` gives its length, and the indices start at zero.
+
+Note the `n`: `note(60, 8)` is a note of eight ticks, a sixtieth of a quarter, which you will hardly hear.
+The compiler cannot tell this from what you meant, because both are integers.
+
+=== Phrase literals
+
+For written-out material, a sequence of `note` and `wait` is laborious.
+A phrase literal between braces is a short notation similar to abc or Alda:
+
+.`Tunes.kan`
+....
+module Tunes
+const
+  a = {o4 c8 d e f g4 g}
+  b = {o4 a8 a a a g2}
+  bass = {o3 c2 g}
+begin
+  tempo(120)
+  play(a + b)
+  play((a + b) & (bass * 2))
+  play({o4 c/e/g2 r4 !ff c/e/g4})
+end Tunes
+....
+
+Inside the braces:
+
+* A letter `a` to `g` is a note, optionally followed by `#` (sharp) or `b` (flat): `f#`, `bb`.
+* A number after the note is its value, as in conventional notation: `4` quarter, `8` eighth, `2.` dotted half, `12` eighth triplet.
+  The value is sticky: notes without a number keep the last one. A phrase begins with quarter notes.
+* `o4` sets the octave; `o4 c` is middle C. `>` and `<` move up or down an octave.
+  The octave is also sticky, and a letter does not change it: `o4 b c` goes down a seventh, `b >c` up a second.
+* `r` is a rest, `r8` an eighth rest.
+* `c/e/g` is a chord; the first note gives the length. There is no space inside a chord, and no `>` or `<`.
+* `!mf` or `!80` sets the velocity for the following notes; without one, the velocity comes from the environment at play time.
+* `[c d e]*3` and `c8*4` repeat; `|` is ignored and can mark the bars.
+
+A phrase is a value of type `PHRASE`: a finite list of notes with onsets, pitches, durations and velocities, and a length.
+Phrase literals are constants, so you can name them in `const`.
+`+` puts two phrases one after the other, `&` lets them sound together, and `* n` repeats.
+`play(ph)` emits a phrase and waits for its length; it is the phrase version of `note` and `wait`.
+
+=== The notation
+
+The examples use the lower-case notation without semicolons.
+Kanon is derived from Oberon, but offers various syntactic simplifications.
+Keywords and predeclared names may be written in upper or lower case, so `BEGIN`, `begin` and `Begin` are the same.
+Semicolons between statements and declarations are optional.
+The examples in the repository use both notations.
+Names that you declare are case-sensitive, though: `Lead` and `lead` are different variables, and so are `Pat.Cycle` and `Pat.cycle`.
+
+== Processes
+
+=== Calling and starting
+
+A process is declared like a procedure, but with the `process` keyword.
+Processes, in contrast to procedures, may consume time.
+Called with a statement such as `Entry(0, 0)`, the process runs to its end, and then the caller continues.
+This is how a piece is divided into sections.
+To let several processes run at the same time, you use `par` or `start`:
+
+.`Canon.kan`
+....
+module Canon
+const tune = {o4 c4 d e c | c d e c | e f g2 | e4 f g2}
+
+process Entry(delay, shift: integer)
+begin
+  wait(delay)
+  with transpose = shift do play(tune) end
+end Entry
+
+process Round(voices: integer)
+var i: integer
+begin
+  for i := 0 to voices - 1 do start Entry(i * 1n, 0) end
+end Round
+
+begin
+  tempo(100)
+  par Entry(0, 0) | Entry(1n, 12) | Entry(2 * 1n, -12) end
+  Round(3)
+  note(48, 1n) note(60, 1n)
+  wait(1n)
+end Canon
+....
+
+`par A | B | C end` starts the branches at the same tick and completes when all of them have finished.
+Here the three entries of the canon are its branches; each waits for its delay and plays the tune with its transposition.
+A branch can be any statement sequence, not just a call.
+
+`start P(args)` starts a process and continues immediately.
+The `Round` process uses it to start one `Entry` per voice in a loop, which `par` cannot do, since the number of its branches is fix in the source.
+A process ends only when the processes it started have ended.
+Process `Round(3)` therefore returns when the last entry is over, and the final chord comes after the round, not in its middle.
+There are no orphan processes, and you never have to wait for them yourself.
+
+=== Stopping: PAR ... UNTIL
+
+Music often has layers that go on until something else happens.
+`par ... until d end` stops its branches after `d` ticks, and `par ... until s end` stops them when the signal `s` is emitted.
+
+.`Cue.kan`
+....
+module Cue
+var stop: signal
+    drone: task
+
+process Ostinato(p: integer)
+begin
+  loop note(p, 16n) wait(16n) note(p + 7, 16n) wait(16n) end
+end Ostinato
+
+process Drone(p: integer)
+begin
+  loop note(p, 1n, 50) wait(1n) end
+end Drone
+
+process Melody
+begin
+  play({o5 e4 d c d | e e e2 | d4 d d2 | e4 g g2})
+  emit(stop)
+end Melody
+
+begin
+  tempo(110)
+  par Ostinato(48) until 2 * 1n end
+  drone := start Drone(36)
+  par Ostinato(48) | Melody until stop end
+  kill(drone)
+  note(48, 1n) note(60, 1n)
+  wait(1n)
+end Cue
+....
+
+`Ostinato` is an endless loop.
+The first `par` plays it for two bars; the second plays it together with `Melody` until the melody emits `stop`.
+The branches still running at that moment are killed at that tick, and their sounding notes are ended, so nothing keeps hanging.
+The same applies when the time of `until d` has run out.
+
+`start` returns a `TASK`, a handle to the process, and `kill(t)` stops that process and the processes it started.
+`Drone` sounds under the second section and is killed after it.
+
+=== Endless pieces
+
+A piece ends when its module body and all its processes have ended.
+A piece built on endless loops never ends.
+This is fine for `-play`, and also for a MIDI port and for a WAV stream to standard output (`-w -`); 
+it is how `examples/preludes/DiatonicPitchFields.kan` runs as a permanent stream
+which can be heard via http://ov-0cc378.infomaniak.ch:8000/kanon_eternal_piano.mp3.
+`-length` then reports a lower bound, `length >= 10:00:00`.
+For `-o` and `-w file`, however, the piece has to end, or the tool computes for ever and the file fills the drive.
+Put the endless parts into a `par ... until` with the length you want.
+
+=== What happens at the same tick
+
+The processes of Kanon do not use the threads provided by the operating system or multiple CPU cores.
+They run all in the same operating system thread instead, scheduled by the Shannon platform itself.
+Kanon processes are _quasi parallel_ with deterministic scheduling.
+The order is defined: processes ready at the same tick run in the order in which they became ready,
+and the branches of a `par` in their textual order.
+A started process is immediately ready, but it runs only when the starting process waits or ends.
+We call the starting process the _parent_ and the started process the _child_.
+So when `start` returns, the child has not yet executed a single statement.
+If the child sets a variable at its beginning, for example a counter of active voices, the parent sees the new value only after its next `wait`;
+a parent that needs the value immediately has to set it itself, before or right after the `start`.
+
+The other rule is that only processes and the module body may consume time.
+A procedure runs within one tick: `wait`, `await`, `play`, `par`, `start` and process calls are compile errors in a procedure.
+Use procedures for computation, processes for anything that unfolds in time.
+
+== Voices and the environment
+
+=== Hiring voices
+
+A piece is written for voices, not for MIDI channels.
+`hire(sound)` returns a voice for the sound of that name, 
+and `hire(sound, name)` gives the voice an explicit name which can differ from the sound name.
+The runtime assigns the MIDI channel and finds the sound in the soundfonts.
+The match happens by the exact name, ignoring case,
+or by a General MIDI program number, `hire(13)` or `hire(GM.Marimba)` after `import GM`.
+If no font has the sound, the voice plays on the embedded piano and the tool says so; this is not an error.
+
+=== WITH
+
+`part` is one of a few _environment variables_ that every process has.
+`with` sets them for the execution of its block, i.e. for all the notes emitted inside the block,
+and for all processes called or started inside it.
+
+.`Band.kan`
+....
+module Band
+var piano, bass, vibes: voice
+
+process Comp
+begin
+  loop play({o4 r8 d4./f/a r2}) end
+end Comp
+
+process Walking
+begin
+  loop play({o2 d4 e f a | g f e c#}) end
+end Walking
+
+process Solo
+begin
+  loop play({o5 a8 f d4 e8 f g a | bb2 a}) end
+end Solo
+
+begin
+  tempo(132)
+  piano := hire("Acoustic Grand Piano")
+  bass := hire("Acoustic Bass")
+  vibes := hire("Vibraphone")
+  par
+    with part = piano, loud = -15, gate = 0.5 do Comp end
+  | with part = bass, loud = 10 do Walking end
+  | with part = vibes, tnoise = 20.0, vnoise = 0.15 do Solo end
+  until 8 * 1n
+  end
+end Band
+....
+
+Run it with a General MIDI font to hear the three instruments:
+
+....
+$ shannon Band.kan -play -sf /usr/share/sounds/sf2/FluidR3_GM.sf2
+$ shannon Band.kan -sounds -sf /usr/share/sounds/sf2/FluidR3_GM.sf2
+....
+
+The environment variables are:
+
+[cols="1,1,4"]
+|===
+|Name |Default |Effect
+
+|`part` 
+|default voice 
+|the voice that plays the notes
+
+|`transpose` 
+|0 
+|semitones added to every pitch
+
+|`loud` 
+|0 
+|added to every velocity
+
+|`stretch` 
+|1.0 
+|multiplies all durations, waits and `until` times; 2.0 plays at half speed
+
+|`gate` 
+|1.0 
+|multiplies the sounding length of notes without changing the rhythm; 0.5 is staccato
+
+|`vnoise` 
+|0.0 
+|random variation of the velocity, as a factor, for example 0.1
+
+|`tnoise` 
+|0.0 
+|random delay of the onsets up to this many milliseconds
+
+|`lnoise` 
+|0.0 
+|random lengthening of the notes up to this many milliseconds
+
+|`restrike` 
+|30.0 
+|a repeated strike on a key within this many milliseconds is ignored
+|===
+
+The bindings are nested and inherited. An inner `with` overwrites the value for its body: 
+`with transpose = 12` inside `with transpose = 7` transposes by 12, not 19.
+To add to the outer value, write `with transpose = transpose + 12`.
+An environment variable can be read anywhere but changed (i.e. _bound_) only by a `with` statement.
+
+`vnoise`, `tnoise` and `lnoise` add minimal variations to velocity, 
+time and length to "humanize" the performance; 
+the delays are applied to the sounding notes, not to logical time,
+so the parts stay together and the rhythm of the score does not drift.
+
+For controllers there are `cc(c, v)`, `pedal(on)`, `soft(on)`, `bend(v)` and `patch(n)`; 
+they act on the channel of `part`.
+
+[[chance]]
+== Patterns and chance
+
+=== Streams
+
+The library module `Pat` has the tools necessary to generate musical material.
+Many of them are _streams_: procedures without parameters that return the next value at each call.
+Their type is `procedure(): integer`.
+
+.`Streams.kan`
+....
+module Streams
+import Pat
+var scale: array of integer
+    deg, vel: procedure(): integer
+    i, d: integer
+begin
+  tempo(100)
+  scale := Pat.Scale(62, Pat.Mode("dorian"))
+  deg := Pat.Walk(0, 2, -3, 10)
+  vel := Pat.Cycle([90, 60, 70, 60])
+  for i := 1 to 32 do
+    d := Pat.Weighted([8n, 16n, 4n], [4, 3, 1])
+    note(Pat.Degree(scale, deg()), d, vel())
+    wait(d)
+  end
+end Streams
+....
+
+`Pat.Scale(62, Pat.Mode("dorian"))` builds a D dorian scale, and `Pat.Degree(scale, k)` maps a scale degree to a pitch,
+continuing through the octaves for degrees outside the scale.
+`Pat.Walk(0, 2, -3, 10)` is a random walk starting at 0, with steps of up to 2, between -3 and 10.
+`Pat.Cycle(a)` repeats the array `a`.
+`Pat.Weighted(values, weights)` draws one of the values with the given weights.
+Other streams are `Heap` (a random permutation, then another), `Choose`, `Palindrome` and `Markov`;
+`Pat` also has distributions (`Gauss`, `Expon`, `Poisson` and more), Euclidean and other rhythm generators,
+sieves, pitch-class sets and rows.
+The specification lists all of them.
+
+=== Deterministic chance
+
+The predeclared `rand(n)` function returns a number from 0 to `n - 1`, and all random operations of `Pat` use the same generator.
+Each process has its own generator.
+When a process is started, its generator is seeded from the generator of its parent and its number among the parent's children.
+So the random numbers that a process gets do not depend on how many numbers other processes draw, or on when they draw them.
+You can add a part to a piece, or change how often a part draws, without changing the other parts;
+only the seed of the piece, given with `-seed` or in the project, changes everything.
+
+== Working with phrases
+
+=== Transforming phrases
+
+`Phr` transforms phrases; each transformation returns a new phrase and leaves the original as it is.
+
+.`Variations.kan`
+....
+module Variations
+import Phr
+const theme = {o4 g8 a b >c d4 c8 b a2}
+
+procedure Swing(ph: PHRASE): PHRASE
+var a: array of TONE
+    i: integer
+begin
+  a := notes(ph)
+  for i := 0 to len(a) - 1 do
+    if a[i].t mod 4n = 8n then a[i].t := a[i].t + 80 a[i].d := a[i].d - 80 end
+  end
+  return mkphrase(a, length(ph))
+end Swing
+
+begin
+  tempo(90)
+  play(theme)
+  play(Phr.Transpose(theme, -5))
+  play(Phr.Retro(theme))
+  play(Phr.Invert(theme))
+  play(Phr.Diminish(theme, 2) * 2)
+  play(Swing(theme))
+  play(Phr.Arpeggiate({o4 c1/e/g/b}, 8n))
+end Variations
+....
+
+`Transpose`, `Invert` and `Retro` are the classic operations, `Diminish` and `Augment` scale the time, and `Arpeggiate` spreads a chord.
+There are also `Rotate`, `Fragment`, `Select`, `Accent`, `Chordize`, `Snap` to a scale, `Ambitus` and `Variant`.
+
+=== Writing your own
+
+A phrase can be taken apart: `notes(ph)` returns an `array of TONE`, where `TONE` is a record with the fields
+`t` (onset), `p` (pitch), `d` (duration) and `v` (velocity, -1 if unset).
+`mkphrase(a, len)` makes a phrase from such an array.
+`Swing` above uses them to delay every eighth note on the offbeat by a third of an eighth.
+Any transformation you need can be written this way, as a procedure with arrays and records.
+
+== Signals
+
+A signal lets one process tell others that something has happened.
+`var s: signal` declares a signal named `s`; `emit(s)` emits this signal and `await(s)` waits for it.
+A `signal of integer` carries a value: `emit(s, v)` and `await(s, x)`, which stores the value in the variable `x`.
+
+.`Conductor.kan`
+....
+module Conductor
+var bar: signal of integer
+    fine: signal
+    piano, marimba: voice
+
+process Beat
+var i: integer
+begin
+  for i := 1 to 16 do emit(bar, i) wait(1n) end
+  emit(fine)
+end Beat
+
+process Bass
+var n: integer
+begin
+  loop
+    await(bar, n)
+    if n mod 4 = 1 then note(36, 1n, 100) else note(43, 2n) end
+  end
+end Bass
+
+process Bells
+var n: integer
+begin
+  loop
+    await(bar, n)
+    if n >= 9 then play({o5 e8 g >c <g}) end
+  end
+end Bells
+
+begin
+  tempo(120)
+  piano := hire("Acoustic Grand Piano")
+  marimba := hire("Marimba")
+  par
+    Beat
+  | with part = piano do Bass end
+  | with part = marimba do Bells end
+  until fine
+  end
+end Conductor
+....
+
+`Beat` is the conductor; it emits the bar number at the beginning of each bar.
+`Bass` and `Bells` wait for it and decide what to play; when the conductor emits `fine`, the `par` ends.
+
+A signal is broadcast and instantaneous.
+All processes waiting at the moment of the emission continue at the same tick, the emitter does not wait for them, and nothing is stored.
+A process that is not waiting at that moment misses the emission and waits for the next one.
+This is why `Bells` plays a phrase of half a bar.
+If its phrase were as long as a bar, it would end at the very tick of the next emission,
+and whether it waits again in time would depend on the order of the processes at that tick.
+Let the listeners finish before the conductor emits again.
+
+`examples/M18M.kan` uses signals for the sections of larger pieces.
+
+== Projects
+
+=== More than one module
+
+A piece can consist of several modules.
+A module exports a declaration with `*` after its name, and another module imports it and refers to it with the module name.
+
+.`Motifs.kan`
+....
+module Motifs
+import Phr
+const head* = {o4 d8 f a >d <a f}
+
+procedure Answer*(ph: PHRASE): PHRASE
+return Phr.Transpose(Phr.Retro(ph), 7) end Answer
+end Motifs
+....
+
+.`Suite.kan`
+....
+module Suite
+import Motifs
+var lead: voice
+begin
+  tempo(84)
+  lead := hire("Flute", "Lead")
+  with part = lead do
+    play(Motifs.head + Motifs.Answer(Motifs.head))
+  end
+end Suite
+....
+
+When you run a `.kan` file, the tool compiles the modules of the same directory that it imports.
+An imported module has no time of its own; its body, if it has one, runs at the import and must not wait or play.
+The main module's body is the piece.
+
+=== The project file
+
+A project file `.shn` keeps the settings of a piece together, so you don't have to give them on the command line.
+
+.`Suite.shn`
+....
+(* a two-module project *)
+main: Suite
+seed: 7
+modules: "Motifs.kan", "Suite.kan"
+fonts: "/usr/share/sounds/sf2/FluidR3_GM.sf2"
+room: 0.6  wet: 0.25
+
+voice "Lead"
+  font: "FluidR3_GM.sf2" sound: "Flute"
+  gain: 0.9 pan: -0.2 send: 1.2
+end
+....
+
+`main` names the main module, `seed` the seed value, `modules` the source files and `fonts` the soundfonts.
+`room`, `wet` and the further reverb settings set up the reverb,
+A `voice` block configures one voice for the integrated synthesizer;
+its font and sound, and its gain, pan and reverb send.
+The voice name is the one given to `hire`; here `hire("Flute", "Lead")`.
+Paths are relative to the project file; in a font reference within a voice, the file name of the font is enough.
+
+....
+$ shannon Suite.shn -play
+$ shannon Suite.shn -o Suite.mid
+$ shannon Suite.shn -seed 8 -o Suite8.mid
+....
+
+The options on the command line override those of the project: `-seed`, `-m module` for another main module, `-sf` to add a font, `-gain`.
+`docs/Shannon_project_file_format.adoc` describes all the entries.
+The examples `examples/gamelan/Gamelan.shn` and `examples/etudes/Etudes.shn` are projects with several pieces, fonts and voice settings.
+
+=== The IDE
+
+`ShannonIDE` works on the same projects.
+Open a `.shn` file with _File/Open Project_, or start a new one with _New Project_ and add modules with _Project/New Module_ or _Add existing Modules_.
+_Compile_ (`Ctrl+T`) checks the modules and lists the errors in the _Issues_ window; a double click goes to the source.
+_Play_ (`Ctrl+R`) plays the piece, with a time bar in the toolbar to see and change the position;
+_Export MIDI File_ (`Ctrl+E`) and _Export WAV File_ (`Ctrl+Shift+E`) write the same files as `-o` and `-w`.
+The _Mixer_ window shows the voices of the piece with their levels; changing gain, pan or send there changes the voice settings, which are saved with the project.
+_Project/Sounds_ assigns fonts and sounds to the voices.
+
+== When something goes wrong
+
+=== Reading the messages
+
+The compiler reports errors with file, line and column, and does not run the piece:
+
+....
+Bad.kan:5:7: WAIT is only allowed in a process or the module body
+Bad.kan:8:5: rhs is not assignment compatible with lhs
+....
+
+Some messages, and what they usually mean:
+
+[cols="2,3"]
+|===
+|Message |Cause
+
+|`WAIT is only allowed in a process or the module body`
+|a time-consuming statement in a procedure; make it a process
+
+|`rhs is not assignment compatible with lhs`
+|a type mismatch, for example a `real` assigned to an `integer`; use `round` or `floor`.
+An `integer` can be assigned to a `real`, but not the reverse
+
+|`cannot find declaration of 'lead'`
+|a misspelt name, often a difference of case, since declared names are case-sensitive
+
+|`cannot import module 'pat'`
+|a module name in the wrong case, or a module that is not in the directory or the project
+
+|`'END' expected in module` at a declaration
+|a reserved word used as a name, for example `var start: integer`; `start`, `par`, `until`, `with` and `signal` are reserved
+
+|`'END' expected in IfStatement` at a `return`
+|`return` is only allowed as the last statement of a procedure, as in Oberon-07; assign the result to a variable and return it at the end
+
+|`unexpected character ... in phrase`
+|a character that the phrase notation does not have, such as `h` or a `-` for a flat; write `bb`, `eb`
+
+|`'-' expected in chord`
+|a space, `>` or `<` inside a chord
+|===
+
+=== Runtime errors
+
+Errors that the compiler cannot see stop the piece with a message from the runtime, such as
+`attempt to perform arithmetic on a nil value` for an array index out of range.
+The message names the file and line of the module.
+
+=== Other traps
+
+* A piece that does not end makes `-o` and `-w file` run for ever; see <<_endless_pieces>>.
+* Durations without `n` are ticks: `wait(4)` is almost nothing, `wait(4n)` a quarter.
+* An imported module's body must not consume time.
+* A listener that is busy when a signal is emitted misses it.
+* A process that you start runs only when the starting process waits.
+* "sound ... not found ... using default" is a warning, not an error: add a font with `-sf` or in the project, or check the sound name with `-sounds`.
+
+== Where to go from here
+
+The examples in the repository are pieces of increasing size: `Phases.kan` for phase shifting,
+`M18M.kan` for a texture built from many processes, `examples/etudes` for ports of classical algorithmic pieces from Common Music,
+`examples/gamelan` for interlocking parts, and `examples/preludes` for larger stochastic pieces with their own libraries.
+The specification describes the whole language and the library.
+
+
+
+

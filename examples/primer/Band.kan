@@ -1,0 +1,30 @@
+module Band
+var piano, bass, vibes: voice
+
+process Comp
+begin
+  loop play({o4 r8 d4./f/a r2}) end
+end Comp
+
+process Walking
+begin
+  loop play({o2 d4 e f a | g f e c#}) end
+end Walking
+
+process Solo
+begin
+  loop play({o5 a8 f d4 e8 f g a | bb2 a}) end
+end Solo
+
+begin
+  tempo(132)
+  piano := hire("Acoustic Grand Piano")
+  bass := hire("Acoustic Bass")
+  vibes := hire("Vibraphone")
+  par
+    with part = piano, loud = -15, gate = 0.5 do Comp end
+  | with part = bass, loud = 10 do Walking end
+  | with part = vibes, tnoise = 20.0, vnoise = 0.15 do Solo end
+  until 8 * 1n
+  end
+end Band

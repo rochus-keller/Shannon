@@ -14,7 +14,7 @@
 = The Kanon Algorithmic Composition Language
 :author: Rochus Keller
 :email: me@rochus-keller.ch
-:revdate: 2026-10-18
+:revdate: 2026-12-19
 :revremark: work in progress
 :sectnums:
 :toc: left
@@ -210,8 +210,6 @@ The operators and delimiters are listed below. Their detailed rules appear in <<
 
 [cols="1,1,1,1,1,1"]
 |===
-| | | | | |
-
 |`MODULE` |`IMPORT` |`CONST` |`TYPE` |`VAR` |`PROCEDURE`
 |`PROCESS` |`ARRAY` |`RECORD` |`OF` |`SIGNAL` |`BEGIN`
 |`END` |`RETURN` |`IF` |`THEN` |`ELSIF` |`ELSE`
@@ -1627,7 +1625,275 @@ group = '[' phrase ']' [ repeat ]
 repeat = '*' integer
 ....
 
+[appendix]
+[[lineage]]
+== Lineage and Design Notes
 
+This appendix documents where the concepts of Kanon came from.
+It is organised by concept.
+A source is only mentioned where the language integrates the concept directly.
+This section is not supposed to be a general history of algorithmic composition (see e.g. <<Nierhaus09>> for this).
+Descriptions point to the corresponding sections of this specification and to the bibliography.
+
+Kanon makes logical time and concurrency part of the language,
+where other environments provide them as libraries:
+processes, structured parallelism and signals are statements with a defined synchronous semantics that the compiler checks,
+and a phrase is a built-in type with a literal notation.
+
+=== Processes and logical time
+
+Section <<logical-time>>, <<start-task>>.
+
+The process model of Kanon corresponds to the one of Common Music <<Taube04>>, <<Taube91>>:
+a process is a body with wait statements; a scheduler resumes it at the planned logical time;
+`sprout` starts another process; and `now` is the current time. 
+Kanon's `PROCESS`, `WAIT`, `START` and `NOW()` implement these four concepts. 
+Common Music had predecessors among the composition languages of the 1980s <<Roads96>>,
+such as Schottstaedt's Pla, whose voices run side by side and can interact <<Schottstaedt83>>,
+and Rodet and Cointe's FORMES, which composes and schedules processes <<Rodet84>>.
+Behind all of them stands the discrete-event simulation of Simula I <<Dahl66>>:
+a Simula process is a coroutine with `hold(t)`, `activate` and `time`, scheduled from an event list,
+which is exactly the scheme Kanon implements.
+The deterministic order of the scheduler corresponds to Simula's event-list order;
+processes ready at the same tick are scheduled "first-in first-out" by specification.
+Common Music left the order unspecified.
+
+Kanon's process concepts come from process languages rather than from music systems.
+Processes in Kanon are typed declarations with parameters and local declarations, not just macros expanding to closures.
+Kanon distinguishes between processes and procedures. 
+A procedure runs within one instant while a process may consume time (section <<process-context>>).
+This corresponds to Esterel's distinction between the host computation and the reactive kernel <<Berry92>>;
+In Esterel, the host computation is instantaneous by assumption;
+in Kanon it is guaranteed by the compiler instead (section <<process-context>>).
+
+The logical time in Kanon is measured in ticks of a quarter note, like the time base of the Standard MIDI File;
+the choice of 480 per quarter is the common sequencer resolution and supports the triplet and dotted values of the duration literals.
+
+=== Structured parallelism and termination
+
+Sections <<par-semantics>>, <<start-task>>.
+
+Kanon's `PAR b1 | b2 END` is Occam's `PAR` <<Occam84>>, <<Hoare78>>;
+branches run concurrently, and the statement completes when all branches have terminated.
+A process started with `START` is owned by the process that started it.
+The owning process does not terminate before all processes it owns have terminated, even when its own body has finished.
+Killing the owning process also kills all processes owned by it. 
+This is Occam's rule that a `PAR` terminates only when all its components have terminated <<Occam84>>,
+extended to processes started at run time; no started process outlives its owner.
+
+Céu builds on the same rule <<SantAnna13>>, <<SantAnna17>> and calls the approach _structured synchronous reactive programming_ <<SantAnna15>>.
+Just as structured programming binds control flow to blocks, Céu binds the lifetime of concurrent activities to the block that contains them.
+A Céu `par/and` completes when all its branches have completed, like Occam's `PAR`.
+Common Music has no such rule: a sprouted process runs independently of the process that sprouted it,
+and waiting for its end has to be programmed by hand.
+
+Kanon's `PAR ... UNTIL e END` corresponds to Esterel's `abort ... when S` <<Berry92>> and to Céu's `watching s do ... end` <<SantAnna17>>.
+It kills the remaining branches when a time has elapsed or a signal has been emitted,
+Unlike Esterel's strong abort, the branches are killed at the moment of the emission.
+A branch that has already run at that tick keeps what it did, the others do not run again.
+The Shannon runtime releases the sounding notes of the killed processes, so that no note is left hanging.
+Céu's `finalize` clause can be used for this purpose <<SantAnna13>>.
+In Kanon, the resource is the sounding note; its release is built into the runtime instead of being explicitly written.
+Common Music has no construct that stops a running process from the outside at a given moment; instead it ends when its iteration ends.
+
+=== Signals
+
+Section <<signals>>.
+
+Kanon's `SIGNAL`, `EMIT` and `AWAIT` correspond to the pure and valued signals of Esterel <<Berry92>>.
+Emission is instantaneous and broadcast, every process waiting at the instant of emission is resumed in the same instant,
+there is no buffer and the emitter never blocks.
+They are not Occam's channels, which connect exactly two processes and make the sender wait for the receiver <<Hoare78>>;
+but such a channel can be programmed in Kanon with signals and a record when needed.
+Kanon has no test for the presence or absence of a signal,
+so the causality problem of Esterel (a signal whose emission depends on its own absence) cannot arise and needs no analysis.
+
+A Kanon process can wait for a specific duration with `WAIT(d)` and for a signal with `AWAIT(s)`;
+this follows Céu, whose `await` accepts a time as well as an event <<SantAnna13>>; 
+as a consequence, the passing of time can be treated like any other event.
+In Esterel, time enters the program as an environment signal whose occurrences are counted, as in `await 3 SECOND` <<Berry92>>;
+Kanon, like Céu, makes time a primitive of the language, but it is logical time in ticks, not wall-clock time.
+Since a `WAIT` resumes exactly at its tick, successive waits accumulate no drift.
+
+Kanon's signals differ from Céu's internal events, though.
+In Céu, an `emit` suspends the emitter and runs the awaiting trails up to their next `await` before the emitter continues,
+like a call on a stack <<SantAnna17>>;
+in Kanon, the waiting processes become ready at the tick of the emission and run after the emitter, in first-in, first-out order,
+which combines Esterel's broadcast with Simula's event-list order.
+
+Céu demonstrated that the synchronous model fits a small, imperative, statically typed language. 
+Kanon follows this example.
+Like Céu's code/tight subprograms <<Ceu30>>, a Kanon procedure cannot wait (section <<process-context>>).
+
+=== The environment and WITH
+
+Sections <<environment>>, <<with-statement>>.
+
+Kanon's dynamically scoped performance environment corresponds to Nyquist's transformation environment <<Dannenberg97>>, <<Dannenberg89>>.
+In Nyquist, a behaviour reads the environment values `transpose`, `stretch`, `loud` and `sustain` when it creates a note;
+an enclosing expression sets them for the behaviours it contains.
+Kanon adopts `transpose`, `stretch`, `loud` and `gate` (Nyquist's `sustain`), with their names and most of semantics.
+It adds `part`, the voice that plays, and the noise and restrike parameters.
+Kanon binds the values with the statement `WITH name = e DO ... END`, rather than with functions on behaviours.
+Processes called or started in the body of `WITH` inherit these bindings; this is Nyquist's dynamic scoping, applied to processes.
+Nyquist's `at` has no counterpart; the time of a note is the time of the process that emits it.
+
+The separation of musical material and its performance also comes from Nyquist,
+which adopted it from Arctic <<Dannenberg86>> and Canon <<Dannenberg89>>.
+A `PHRASE` in Kanon contains only notes;
+everything else about how they sound is supplied by the environment in which the phrase is played,
+just as a Nyquist behaviour is abstract until the environment binds it.
+
+=== Voices
+
+Section <<voices>>.
+
+Kanon's `VOICE` and `HIRE` have no counterpart in the systems cited here, which either compute audio (Nyquist) or expose MIDI channels (Common Music).
+The score names parts and instruments; the runtime maps them to ports, channels, programs and soundfont presets.
+The General MIDI names and numbers resolved by `HIRE` are those of the General MIDI System Level 1 specification <<GM91>>.
+
+=== Phrase literals and phrase operators
+
+Sections <<phrase>>, <<phrase-operators>>.
+
+The phrase literal follows Alda's notation <<Alda>>.
+The syntax supports note letters, a note length that stays in force until the next one is written, 
+ties with `~`, `o4` to set the octave and `>` and `<` to change it; 
+chords are written as `c/e/g`, rests with `r`;
+repetition of a note, chord or bracketed group is specified with `*n`.
+Kanon differs in two aspects:
+
+- accidentals are written as in English note names, `c#` and `bb`, where Alda writes `c+` and `b-`,
+- and dynamics are written `!mf` or `!72`, where Alda writes the attributes `(mf)` and `(vol 57)`.
+
+Kanon uses the decorations `!` of abc <<Walshaw>>, such as `!mf!`;
+abc also writes a length after the letter, but as a multiple of a unit length and for that note only.
+
+A phrase literal in Kanon is a constant expression, so it can be stored, passed and transformed like a number.
+The operators `+` (sequence), `&` (parallel) and `*` (repeat) on phrases are the `seq`, `sim`
+and repeat combinators of Nyquist and of Dannenberg's Canon <<Dannenberg89>>, <<Dannenberg97>>,
+restricted to symbolic material.
+
+=== Finite material and its transformations
+
+Sections <<types>> (`TONE`, `PHRASE`), <<phr>>.
+
+The treatment of a phrase as finite musical material that is taken apart,
+transformed by ordinary code and built again in Kanon correspons to that of Opusmodus <<Giommoni21>>.
+The OMN notation of Opusmodus writes a phrase as one list of lengths, pitches, velocities and articulations
+that its functions take apart into parallel lists and put together again, with several hundred functions on these lists.
+Kanon replaces the parallel lists by one record, `TONE` with onset, pitch, duration and velocity,
+and the two conversions `NOTES` and `MKPHRASE`, so that the module `Phr` can be written in the language itself.
+The transformations of `Phr` (`Transpose`, `Invert`, `Retro`, `Augment`, `Diminish`, `Rotate`, `Fragment`, `FitToSpan`,
+`Chordize`, `Arpeggiate`, `Variant`) correspond to the operations also found in Opusmodus and Taube <<Taube04>>.
+Opusmodus's articulations, tempo maps and time signatures are not in the phrase;
+performance in Kanon is controlled by the environment and by `TEMPO` instead.
+
+=== Streams
+
+Section <<pat-streams>>.
+
+The streams of the Kanon `Pat` standard library correspond to the pattern objects of Common Music <<Taube04>>.
+`Cycle`, `Heap`, `Palindrome`, `Line`, `Rotation`, `Markov`, `Graph`, `Range` and `Copier` keep Common Music's names and semantics.
+`Weighting` is the weighted `random` pattern, and `LSystem` is the `rewrite` of Common Music as a function on arrays.
+Behind them stand the selection principles of Koenig's _Project 2_ <<Koenig70>>:
+sequence (`Cycle`), series, that is random order without repetition (`Heap`), alea and ratio (`Choose`, `Weighting`),
+group (`Copier`), tendency (`Walk`, `Tendency`).
+
+Kanon changes the representation.
+A stream is a value of type `PROCEDURE(): INTEGER`, flat and typed,
+with no nesting of patterns and no period counts.
+A stream of phrases is a stream of indices into an array of phrases;
+a nested pattern is a loop that consumes one period of the inner stream.
+This keeps the language without generics or a dynamic element type and lets the compiler check every use.
+The pattern options `:for`, `:repeat` and `:counting` and the `:name` references of Common Music were not considered; 
+`Join` is a function returning a stream of arrays.
+
+=== Chance and distributions
+
+Sections <<random>>, <<pat-random>>, <<pat-rhythm>>.
+
+Kanon's `RAND(n)` is the language primitive on which the following functions are built.
+`Between`, `Odds`, `Drunk`, `Shuffle`, `Vary` and `Tendency` correspond to Common Music's random functions of the same names <<Taube04>>.
+`Choose` is Common Music's `pick`, and `Weighted` and `Index` provide the weighted choice of its `random` pattern as functions.
+The distributions `Uniform`, `Expon`, `Gauss`, `Cauchy`, `Logistic`, `Linear`
+and `Poisson` are the probability distributions used by Xenakis's for his stochastic music <<Xenakis92>>.
+Kanon added `Beta`, with Xenakis's assignment of laws to musical dimensions (exponential for time gaps, linear for intervals,
+Gaussian for speeds, Poisson for densities); the algorithms for drawing from them are the ones by Lorrain <<Lorrain80>>.
+`Pink` is Voss's dice algorithm for 1/f noise, first published by Gardner <<Gardner78>>, as given by Roads <<Roads96>>.
+`LogisticMap` and `Henon` are the chaotic maps of Taube's chapter on chaos <<Taube04>>.
+The use of chance in computer composition goes back to Hiller and Isaacson's _Illiac Suite_ <<Hiller59>>;
+of their methods, generate-and-test (draw a value, reject it if it breaks a rule) is the one relevant here.
+In Kanon it is an ordinary loop.
+Kanon's contribution is that every distribution draws from the deterministic stream of the current process, 
+seeded from the parent's seed and the child's ordinal (see section <<random>>).
+The benefit of this is that a stochastic piece can be reproduced using its seed.
+Common Music and Nyquist, on the other hand, use the host's global random state.
+
+=== Markov chains
+
+Section <<pat-markov>>.
+
+Kanon's `Markov`, `MarkovN` and `MarkovAnalyze` correspond to Common Music's `markov` and `markov-analyze` <<Taube04>>,
+with the order-n table and the analysis of a corpus.
+`Graph` is the transition network with equal weights.
+The method is Hiller and Isaacson's (_Illiac Suite_, experiment four) <<Hiller59>> and Xenakis's Markov screens <<Xenakis92>>.
+Kanon's tables are arrays of integer rows, so tables have the same form, whether they were learnt from a corpus or written by hand.
+
+NOTE: Future versions of Kanon will support MIDI input (by file or port) for corpus analysis.
+
+=== Rhythm, sieves, sets and rows
+
+Sections <<pat-rhythm>>, <<pat-markov>>.
+
+Kanon's `Euclid(k, n)` corresponds to Bjorklund's algorithm, which Toussaint showed to generate the rhythms of many traditions <<Toussaint05>>.
+Kanon's `Interference` is Schillinger's resultant of two periodicities <<Schillinger46>>.
+Kanon's `Sieve`, `SieveOf`, `Union`, `Inter` and `Complement` are Xenakis's sieve theory
+and the Boolean algebra of pitch sets of _Herma_ <<Xenakis92>>;
+`Pcs`, `Normal` and `Row` are the pitch-class set operations of Forte <<Forte73>> and the row operations of serial technique.
+Kanon's `Infinity` is Nørgård's infinity series;
+`Polygon`, `BinaryToLength`, `RestWeight` and `Morph` are generators that Opusmodus has as functions <<Giommoni21>>.
+All sets are 0/1 arrays or ascending integer arrays; there is no set type in Kanon.
+
+=== Rewriting
+
+Section <<pat-markov>> (`LSystem`).
+
+Kanon's `LSystem` implements parallel rewriting of integer strings after Lindenmayer <<Lindenmayer68>>,
+in the musical use of Prusinkiewicz <<Prusinkiewicz86>>.
+Grammars with sequential and parallel rules are not a type but a program in Kanon:
+a recursive procedure returning phrases with `+` for sequence and `&` for parallel,
+which corresponds to the parallel rules of the musical grammars described by Roads <<Roads96>>, without a grammar object.
+Cellular automata and agents are likewise programs; agents in Kanon are processes communicating by signals.
+
+=== The standard library as part of the language
+
+Section <<modules>>.
+
+`Pat`, `Phr` and `GM` are written in Kanon itself and are specified here.
+For the compiler they are just libraries.
+The idea for this was already implemented in Simula 67 (see e.g. <<Simula87>>).
+In Simula, e.g. the class `SIMULATION` was predefined, always available, part of the language definition,
+and implemented in the language itself.
+
+=== Vocabulary
+
+Xenakis distinguishes the outside-time structures of a composition (scales, sieves, sets, materials),
+the temporal category (the clock) and the in-time structures (the materials set in time) <<Xenakis92>>.
+Kanon follows this division: `Pat` and `Phr` and everything computed without `WAIT` are outside time.
+The scheduler, ticks, `NOW` and `TEMPO` are the temporal layer.
+Processes, `WAIT`, `PAR`, signals and streams consumed as time passes are in time.
+
+=== What was left aside
+
+* Nested pattern objects (Common Music): the index idiom does the same with fewer concepts.
+* Behaviours as functions over continuous signals and the `at` transformation (Nyquist): Kanon is symbolic only.
+* A notation layer with bars, time signatures and articulation symbols (Opusmodus):
+  MIDI has none; `TEMPO`, `gate`, `loud` and program structure carry the same information.
+* Occam's `ALT` and channels: `PAR ... UNTIL` and signals suffice; a channel is a program.
+* Céu's `par/or`, its stack-based internal events and its static checks for shared variables and loops without `await`:
+  `PAR` completes when all branches have terminated or when its `UNTIL` condition occurs, and signals are Esterel's broadcast.
+* Constraint solving, grammar and automaton types, trained models: programs or external tools, not language features.
 
 [bibliography]
 == References
@@ -1637,6 +1903,14 @@ repeat = '*' integer
 * [[[Berry92]]] Gérard Berry and Georges Gonthier, “The Esterel synchronous programming language: Design, semantics, implementation,” Science of Computer Programming 19(2), 1992, pp. 87–152.
 
 * [[[Occam84]]] INMOS Ltd., Occam Programming Manual, Prentice Hall, 1984.
+
+* [[[SantAnna13]]] Francisco Sant'Anna, Noemi Rodriguez, Roberto Ierusalimschy, Olaf Landsiedel and Philippas Tsigas, “Safe System-level Concurrency on Resource-Constrained Nodes,” Proceedings of the 11th ACM Conference on Embedded Networked Sensor Systems (SenSys '13), 2013.
+
+* [[[SantAnna15]]] Francisco Sant'Anna, Roberto Ierusalimschy and Noemi Rodriguez, “Structured Synchronous Reactive Programming with Céu,” Proceedings of the 14th International Conference on Modularity, 2015, pp. 29–40.
+
+* [[[SantAnna17]]] Francisco Sant'Anna, Roberto Ierusalimschy, Noemi Rodriguez, Silvana Rossetto and Adriano Branco, “The Design and Implementation of the Synchronous Language Céu,” ACM Transactions on Embedded Computing Systems 16(4), 2017.
+
+* [[[Ceu30]]] Francisco Sant'Anna, The Programming Language Céu: Reference Manual, version 0.30, https://ceu-lang.github.io/ceu/out/manual/v0.30/.
 
 * [[[Dannenberg97]]] Roger B. Dannenberg, “The Implementation of Nyquist, a Sound Synthesis Language,” Computer Music Journal 21(3), 1997.
 
@@ -1649,4 +1923,47 @@ repeat = '*' integer
 * [[[Toussaint05]]] Godfried Toussaint, “The Euclidean algorithm generates traditional musical rhythms,” Proceedings of BRIDGES: Mathematical Connections in Art, Music, and Science, 2005, pp. 47–56.
 
 * [[[Alda]]] Dave Yarwood, Alda: A music programming language for musicians, 2015, https://alda.io.
+
+* [[[Biles94]]] John A. Biles, “GenJam: A Genetic Algorithm for Generating Jazz Solos,” Proceedings of the International Computer Music Conference, 1994.
+
+* [[[Dahl66]]] Ole-Johan Dahl and Kristen Nygaard, “SIMULA: an ALGOL-based simulation language,” Communications of the ACM 9(9), 1966.
+
+* [[[Dannenberg86]]] Roger B. Dannenberg, Peter McAvinney and Dean Rubine, “Arctic: A Functional Language for Real-Time Systems,” Computer Music Journal 10(4), 1986.
+
+* [[[Dannenberg89]]] Roger B. Dannenberg, “The Canon Score Language,” Computer Music Journal 13(1), 1989.
+
+* [[[Gardner78]]] Martin Gardner, “Mathematical Games: White and brown music, fractal curves and one-over-f fluctuations,” Scientific American 238(4), 1978, pp. 16–32.
+
+* [[[Forte73]]] Allen Forte, The Structure of Atonal Music, Yale University Press, 1973.
+
+* [[[GM91]]] MIDI Manufacturers Association, General MIDI System Level 1 Specification, 1991.
+
+* [[[Hiller59]]] Lejaren A. Hiller and Leonard M. Isaacson, Experimental Music: Composition with an Electronic Computer, McGraw-Hill, 1959.
+
+* [[[Hoare78]]] C. A. R. Hoare, “Communicating Sequential Processes,” Communications of the ACM 21(8), 1978.
+
+* [[[Koenig70]]] Gottfried Michael Koenig, “Project 2: A Programme for Musical Composition,” Electronic Music Reports 3, Institute of Sonology, Utrecht, 1970, pp. 1–16.
+
+* [[[Lindenmayer68]]] Aristid Lindenmayer, “Mathematical models for cellular interactions in development, I and II,” Journal of Theoretical Biology 18(3), 1968, pp. 280–315.
+
+* [[[Lorrain80]]] Denis Lorrain, “A Panoply of Stochastic ‘Cannons’,” Computer Music Journal 4(1), 1980.
+
+* [[[Nierhaus09]]] Gerhard Nierhaus, Algorithmic Composition: Paradigms of Automated Music Generation, Springer, 2009.
+
+* [[[Rodet84]]] Xavier Rodet and Pierre Cointe, “FORMES: Composition and Scheduling of Processes,” Computer Music Journal 8(3), 1984, pp. 32–50.
+
+* [[[Prusinkiewicz86]]] Przemyslaw Prusinkiewicz, “Score generation with L-systems,” Proceedings of the International Computer Music Conference, 1986.
+
+* [[[Giommoni21]]] Marco Giommoni, Janusz Podrazik, Fundamentals of Composition with Opusmodus, 2021.
+
+* [[[Schillinger46]]] Joseph Schillinger, The Schillinger System of Musical Composition, Carl Fischer, 1946.
+
+* [[[Schottstaedt83]]] Bill Schottstaedt, “Pla: A Composer's Idea of a Language,” Computer Music Journal 7(1), 1983, pp. 11–20.
+
+* [[[Simula87]]] Simula Standards Group, Simula Standard, SIS Swedish Standard SS 63 61 14, 1987.
+
+* [[[Taube91]]] Heinrich Taube, “Common Music: A Music Composition Language in Common Lisp and CLOS,” Computer Music Journal 15(2), 1991.
+
+* [[[Walshaw]]] Chris Walshaw, The abc music standard, version 2.1, 2011, https://abcnotation.com.
+
 

@@ -1,0 +1,11 @@
+module Tunes
+const
+  a = {o4 c8 d e f g4 g}
+  b = {o4 a8 a a a g2}
+  bass = {o3 c2 g}
+begin
+  tempo(120)
+  play(a + b)
+  play((a + b) & (bass * 2))
+  play({o4 c/e/g2 r4 !ff c/e/g4})
+end Tunes

@@ -1,0 +1,29 @@
+module Cue
+var stop: signal
+    drone: task
+
+process Ostinato(p: integer)
+begin
+  loop note(p, 16n) wait(16n) note(p + 7, 16n) wait(16n) end
+end Ostinato
+
+process Drone(p: integer)
+begin
+  loop note(p, 1n, 50) wait(1n) end
+end Drone
+
+process Melody
+begin
+  play({o5 e4 d c d | e e e2 | d4 d d2 | e4 g g2})
+  emit(stop)
+end Melody
+
+begin
+  tempo(110)
+  par Ostinato(48) until 2 * 1n end
+  drone := start Drone(36)
+  par Ostinato(48) | Melody until stop end
+  kill(drone)
+  note(48, 1n) note(60, 1n)
+  wait(1n)
+end Cue

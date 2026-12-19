@@ -1,0 +1,25 @@
+module Variations
+import Phr
+const theme = {o4 g8 a b >c d4 c8 b a2}
+
+procedure Swing(ph: PHRASE): PHRASE
+var a: array of TONE
+    i: integer
+begin
+  a := notes(ph)
+  for i := 0 to len(a) - 1 do
+    if a[i].t mod 4n = 8n then a[i].t := a[i].t + 80 a[i].d := a[i].d - 80 end
+  end
+  return mkphrase(a, length(ph))
+end Swing
+
+begin
+  tempo(90)
+  play(theme)
+  play(Phr.Transpose(theme, -5))
+  play(Phr.Retro(theme))
+  play(Phr.Invert(theme))
+  play(Phr.Diminish(theme, 2) * 2)
+  play(Swing(theme))
+  play(Phr.Arpeggiate({o4 c1/e/g/b}, 8n))
+end Variations

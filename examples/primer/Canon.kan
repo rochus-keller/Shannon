@@ -1,0 +1,22 @@
+module Canon
+const tune = {o4 c4 d e c | c d e c | e f g2 | e4 f g2}
+
+process Entry(delay, shift: integer)
+begin
+  wait(delay)
+  with transpose = shift do play(tune) end
+end Entry
+
+process Round(voices: integer)
+var i: integer
+begin
+  for i := 0 to voices - 1 do start Entry(i * 1n, 0) end
+end Round
+
+begin
+  tempo(100)
+  par Entry(0, 0) | Entry(1n, 12) | Entry(2 * 1n, -12) end
+  Round(3)
+  note(48, 1n) note(60, 1n)
+  wait(1n)
+end Canon

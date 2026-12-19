@@ -1,0 +1,11 @@
+(* a two-module project *)
+main: Suite
+seed: 7
+modules: "Motifs.kan", "Suite.kan"
+fonts: "/usr/share/sounds/sf2/FluidR3_GM.sf2"
+room: 0.6  wet: 0.25
+
+voice "Lead"
+  font: "FluidR3_GM.sf2" sound: "Flute"
+  gain: 0.9 pan: -0.2 send: 1.2
+end

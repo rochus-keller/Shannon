@@ -1,0 +1,10 @@
+module Suite
+import Motifs
+var lead: voice
+begin
+  tempo(84)
+  lead := hire("Flute", "Lead")
+  with part = lead do
+    play(Motifs.head + Motifs.Answer(Motifs.head))
+  end
+end Suite

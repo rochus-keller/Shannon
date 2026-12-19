@@ -1,0 +1,13 @@
+module Steps
+var scale: array of integer
+    i: integer
+begin
+  tempo(96)
+  scale := [0, 2, 4, 5, 7, 9, 11, 12]
+  for i := 0 to len(scale) - 1 do
+    note(60 + scale[i], 8n)
+    wait(8n)
+  end
+  note(72, 2n, 100)
+  wait(2n)
+end Steps
